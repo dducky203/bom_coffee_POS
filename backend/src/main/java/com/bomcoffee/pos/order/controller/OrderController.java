@@ -62,8 +62,9 @@ public class OrderController {
     public ResponseEntity<ApiResponse<Order>> cancelItem(
             @PathVariable Long id,
             @PathVariable Long itemId,
+            @RequestParam(required = false) Long expectedVersion,
             @AuthenticationPrincipal User currentUser) {
-        Order order = orderService.cancelItem(id, itemId, currentUser);
+        Order order = orderService.cancelItem(id, itemId, expectedVersion, currentUser);
         return ResponseEntity.ok(ApiResponse.success(order, "Đã hủy món"));
     }
 
@@ -72,8 +73,9 @@ public class OrderController {
     public ResponseEntity<ApiResponse<Order>> removeItem(
             @PathVariable Long id,
             @PathVariable Long itemId,
+            @RequestParam(required = false) Long expectedVersion,
             @AuthenticationPrincipal User currentUser) {
-        Order order = orderService.cancelItem(id, itemId, currentUser);
+        Order order = orderService.cancelItem(id, itemId, expectedVersion, currentUser);
         return ResponseEntity.ok(ApiResponse.success(order, "Đã hủy món"));
     }
 
@@ -99,6 +101,19 @@ public class OrderController {
     }
 
     // DTOs
+    @PatchMapping("/{id}/items/{itemId}/quantity")
+    public ResponseEntity<ApiResponse<Order>> updateQuantity(@PathVariable Long id, @PathVariable Long itemId,
+            @Valid @RequestBody UpdateQuantityRequest request, @AuthenticationPrincipal User currentUser) {
+        return ResponseEntity.ok(ApiResponse.success(orderService.updateQuantity(id, itemId,
+                request.getQuantity(), request.getExpectedVersion(), currentUser), "Đã sửa số lượng"));
+    }
+
+    @Data
+    public static class UpdateQuantityRequest {
+        @NotNull @Positive private Integer quantity;
+        @NotNull @jakarta.validation.constraints.PositiveOrZero private Long expectedVersion;
+    }
+
     @Data
     public static class CreateOrderRequest {
         @NotNull private Long tableId;
@@ -113,12 +128,14 @@ public class OrderController {
         private Integer icePercent;
         private Integer sugarPercent;
         private List<Long> toppingIds;
+        @jakarta.validation.constraints.Size(max = 50) private String size;
+        @jakarta.validation.constraints.Pattern(regexp = "HOT|COLD") private String temperature;
     }
 
     @Data
     public static class SubmitOrderRequest {
         @NotNull private Long tableId;
-        @NotNull private List<AddItemRequest> items;
+        @NotNull @Valid private List<AddItemRequest> items;
         private boolean payNow;
         private PaymentMethod method;
         private String customerName;

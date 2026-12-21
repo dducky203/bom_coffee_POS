@@ -113,7 +113,7 @@ public class OrderServiceImpl implements OrderService {
             detail.setAmount(order.getFinalAmount());
             payments.add(detail);
             checkout.setPayments(payments);
-            paymentService.checkout(order.getId(), checkout, currentUser);
+            paymentService.prepay(order.getId(), checkout, currentUser);
         }
         return getOrderById(order.getId());
     }
@@ -202,7 +202,6 @@ public class OrderServiceImpl implements OrderService {
 
         List<OrderItem> newItems = new ArrayList<>();
         List<OrderItem> mergedItems = new ArrayList<>();
-        List<OrderItem> qtyIncreasedForKds = new ArrayList<>();
 
         for (AddItemRequest req : reqs) {
             Product product = products.get(req.getProductId());
@@ -215,6 +214,7 @@ public class OrderServiceImpl implements OrderService {
             List<Topping> toppings = List.of();
             if (req.getToppingIds() != null && !req.getToppingIds().isEmpty()) {
                 toppings = req.getToppingIds().stream()
+                        .distinct().sorted()
                         .map(toppingsById::get)
                         .filter(Objects::nonNull)
                         .toList();
@@ -223,24 +223,29 @@ public class OrderServiceImpl implements OrderService {
                     .map(t -> t.getExtraPrice() != null ? t.getExtraPrice() : BigDecimal.ZERO)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             String note = buildItemNote(product.isHasDrinkOptions(), ice, sugar, toppings, req.getNote());
+            String size = req.getSize() == null || req.getSize().isBlank() ? null : req.getSize().trim();
+            String temperature = req.getTemperature();
+            String toppingKey = toppings.stream().map(t -> t.getId().toString()).collect(Collectors.joining(","));
+            List<String> recipe = new ArrayList<>();
+            if (size != null) recipe.add("Size " + size);
+            if (temperature != null) recipe.add("HOT".equals(temperature) ? "Nóng" : "Lạnh");
+            if (note != null) recipe.add(note);
+            note = recipe.isEmpty() ? null : String.join(" | ", recipe);
             BigDecimal basePrice = product.getBasePrice() != null ? product.getBasePrice() : BigDecimal.ZERO;
             BigDecimal unitPrice = basePrice.add(extra);
             int qty = req.getQuantity() != null ? req.getQuantity() : 1;
             OrderItemStatus targetStatus = requiresKitchen(product)
-                    ? OrderItemStatus.PENDING
+                    ? OrderItemStatus.IN_PROGRESS
                     : OrderItemStatus.SERVED;
 
-            OrderItem existing = findMergeableItem(order.getItems(), product.getId(), note, unitPrice, targetStatus);
+            // Kitchen additions keep their own call time and never join an already accepted batch.
+            OrderItem existing = requiresKitchen(product) ? null
+                    : findMergeableItem(order.getItems(), product.getId(), note, unitPrice, targetStatus);
             if (existing != null) {
                 existing.setQuantity((existing.getQuantity() != null ? existing.getQuantity() : 0) + qty);
                 existing.setUpdatedBy(updatedBy);
                 if (!mergedItems.contains(existing)) {
                     mergedItems.add(existing);
-                }
-                if (requiresKitchen(product) && existing.getStatus() == OrderItemStatus.PENDING) {
-                    if (!qtyIncreasedForKds.contains(existing)) {
-                        qtyIncreasedForKds.add(existing);
-                    }
                 }
             } else {
                 OrderItem item = new OrderItem();
@@ -251,7 +256,15 @@ public class OrderServiceImpl implements OrderService {
                 item.setNote(note);
                 item.setIcePercent(product.isHasDrinkOptions() ? ice : null);
                 item.setSugarPercent(product.isHasDrinkOptions() ? sugar : null);
+                item.setSize(size);
+                item.setTemperature(temperature);
+                item.setToppingKey(toppingKey);
                 item.setStatus(targetStatus);
+                if (requiresKitchen(product)) {
+                    item.setStartedQuantity(qty);
+                    item.setCompletedQuantity(0);
+                    item.setServedQuantity(0);
+                }
                 item.setUpdatedBy(updatedBy);
                 order.getItems().add(item);
                 newItems.add(item);
@@ -282,22 +295,6 @@ public class OrderServiceImpl implements OrderService {
                     .tableName(order.getTable().getName())
                     .itemId(item.getId())
                     .productName(product.getName())
-                    .quantity(item.getQuantity())
-                    .note(item.getNote())
-                    .build()
-            );
-        }
-        // Số lượng tăng trên món đang chờ — báo lại KDS với số lượng mới
-        for (OrderItem item : qtyIncreasedForKds) {
-            Product product = item.getProduct();
-            notificationService.broadcastKdsUpdate(
-                KdsNotificationDTO.builder()
-                    .type("NEW_ITEM")
-                    .orderId(order.getId())
-                    .tableId(order.getTable().getId())
-                    .tableName(order.getTable().getName())
-                    .itemId(item.getId())
-                    .productName(product != null ? product.getName() : null)
                     .quantity(item.getQuantity())
                     .note(item.getNote())
                     .build()
@@ -361,7 +358,30 @@ public class OrderServiceImpl implements OrderService {
     }
 
     @Override
-    public Order cancelItem(Long orderId, Long itemId, User currentUser) {
+    public Order updateQuantity(Long orderId, Long itemId, int quantity, long expectedVersion, User currentUser) {
+        Order order = loadOrderGraph(orderId);
+        if (order.getStatus() != OrderStatus.OPEN) throw new BusinessException("Đơn hàng đã đóng", "ORDER_CLOSED");
+        OrderItem item = order.getItems().stream().filter(i -> i.getId().equals(itemId)).findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException("OrderItem", itemId));
+        if (item.getVersion() != expectedVersion) {
+            throw new org.springframework.orm.ObjectOptimisticLockingFailureException(OrderItem.class, itemId);
+        }
+        if (item.getStatus() != OrderItemStatus.PENDING || item.getStartedQuantity() > 0) {
+            throw new BusinessException("Món đã được nhận pha chế. Báo pha chế và dùng quy trình hủy món, gọi lại nếu cần đổi.", "ITEM_ALREADY_STARTED");
+        }
+        if (quantity <= 0) throw new BusinessException("Số lượng phải lớn hơn 0; dùng Hủy món nếu khách không dùng nữa", "INVALID_QUANTITY");
+        item.setQuantity(quantity);
+        item.setUpdatedBy(currentUser == null ? null : currentUser.getUsername());
+        orderItemRepository.saveAndFlush(item);
+        order.recalculate();
+        orderRepository.save(order);
+        notificationService.broadcastKdsUpdate(KdsNotificationDTO.builder().type("QUANTITY_UPDATED")
+                .itemId(itemId).orderId(orderId).quantity(quantity).status(item.getStatus()).build());
+        return order;
+    }
+
+    @Override
+    public Order cancelItem(Long orderId, Long itemId, Long expectedVersion, User currentUser) {
         Order order = loadOrderGraph(orderId);
         if (order.getStatus() != OrderStatus.OPEN) {
             throw new BusinessException("Chỉ hủy món trên đơn đang mở", "ORDER_CLOSED");
@@ -374,10 +394,14 @@ public class OrderServiceImpl implements OrderService {
         if (item == null) {
             throw new ResourceNotFoundException("OrderItem", itemId);
         }
+        if (expectedVersion != null && item.getVersion() != expectedVersion) {
+            throw new org.springframework.orm.ObjectOptimisticLockingFailureException(OrderItem.class, itemId);
+        }
         if (item.getStatus() == OrderItemStatus.CANCELLED) {
             throw new BusinessException("Món này đã được hủy trước đó", "ITEM_ALREADY_CANCELLED");
         }
 
+        materializePreparation(item);
         item.setStatus(OrderItemStatus.CANCELLED);
         if (currentUser != null) {
             item.setUpdatedBy(currentUser.getUsername());
@@ -416,6 +440,7 @@ public class OrderServiceImpl implements OrderService {
                 if (item.getStatus() == OrderItemStatus.CANCELLED) {
                     continue;
                 }
+                materializePreparation(item);
                 item.setStatus(OrderItemStatus.CANCELLED);
                 item.setUpdatedBy(updatedBy);
                 notificationService.broadcastKdsUpdate(
@@ -534,6 +559,12 @@ public class OrderServiceImpl implements OrderService {
             throw new BusinessException("Phần trăm đá/đường phải từ 0 đến 100", "INVALID_PERCENT");
         }
         return percent;
+    }
+
+    private void materializePreparation(OrderItem item) {
+        item.setStartedQuantity(item.getStartedQuantity());
+        item.setCompletedQuantity(item.getCompletedQuantity());
+        item.setServedQuantity(item.getServedQuantity());
     }
 
     private String buildItemNote(boolean drinkOptions, int ice, int sugar, List<Topping> toppings, String extraNote) {

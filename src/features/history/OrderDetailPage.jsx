@@ -287,7 +287,7 @@ export function OrderDetailPage() {
             <div className="space-y-2.5">
               {order.items?.length ? (
                 mergeOrderItems(order.items).map((item) => {
-                  const isCancelled = item.status === 'CANCELLED'
+                  const isCancelled = item.status === 'CANCELLED' && item.billableQuantity === 0
                   const status = itemStatusConfig(item.status)
                   return (
                     <div
@@ -312,13 +312,14 @@ export function OrderDetailPage() {
                             Ghi chú: {item.note}
                           </p>
                         )}
+                        {item.cancelledQuantity > 0 && <p className="text-xs mt-1 text-brand-600 dark:text-brand-300">Tính tiền {item.billableQuantity} món · Hủy {item.cancelledQuantity} món</p>}
                       </div>
 
                       <div className="text-right shrink-0">
                         <p className={`font-bold text-sm ${
                           isCancelled ? 'line-through text-brand-400' : 'text-brand-900 dark:text-brand-50'
                         }`}>
-                          {formatCurrency(item.unitPrice * item.quantity)}
+                          {formatCurrency(item.unitPrice * item.billableQuantity)}
                         </p>
                         <p className="text-xs text-brand-500 dark:text-brand-400">
                           {formatCurrency(item.unitPrice)} / món
@@ -362,7 +363,7 @@ export function OrderDetailPage() {
                 <div className="flex items-baseline gap-3">
                   <span className="text-lg font-bold text-brand-900 dark:text-brand-100">Tổng thanh toán:</span>
                   <span className="text-2xl font-black text-brand-900 dark:text-brand-50">
-                    {formatCurrency(order.finalAmount || order.totalAmount || 0)}
+                    {formatCurrency(order.finalAmount ?? order.totalAmount ?? 0)}
                   </span>
                 </div>
 
@@ -385,7 +386,7 @@ export function OrderDetailPage() {
         customerName={order.customerName}
         orderItems={order.items || []}
         billiardSessions={billiardSessions}
-        totalAmount={order.finalAmount || order.totalAmount || 0}
+        totalAmount={order.finalAmount ?? order.totalAmount ?? 0}
         discountAmount={order.discountAmount || 0}
         orderDate={order.closedAt || order.createdAt}
         orderId={order.id}

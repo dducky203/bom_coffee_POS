@@ -1,26 +1,22 @@
 import React from 'react'
 import { Wallet, ShoppingBag, Users, CupSoda, TrendingUp, DollarSign, Coffee, Flame } from 'lucide-react'
 
-export function StatCard({ title, value, subtext, icon: Icon, accentColor, shadowColor, trend }) {
+export function StatCard({ title, value, subtext, icon: Icon, trend }) {
   return (
-    <div className={`relative overflow-hidden bg-white dark:bg-brand-900 rounded-2xl border border-brand-200/60 dark:border-brand-800 shadow-sm hover:shadow-lg transition-all duration-300 group`}>
-      <div className="absolute top-0 right-0 p-4 opacity-5 group-hover:scale-110 group-hover:rotate-12 transition-transform duration-500">
-        <Icon size={80} className="text-brand-900 dark:text-brand-50" />
-      </div>
-      
-      <div className="p-5 sm:p-6 relative z-10">
-        <div className="flex items-center gap-3 mb-4">
-          <div className={`p-2.5 rounded-xl bg-gradient-to-br ${accentColor} text-white shadow-lg ${shadowColor}`}>
-            <Icon size={20} strokeWidth={2.5} />
+    <div className="min-w-0 bg-white dark:bg-brand-800 rounded-xl border border-brand-200 dark:border-brand-700 shadow-sm">
+      <div className="p-4 sm:p-5">
+        <div className="flex items-center gap-3 mb-3">
+          <div className="w-10 h-10 rounded-lg bg-brand-100 dark:bg-brand-700 text-brand-700 dark:text-brand-200 flex items-center justify-center">
+            <Icon size={20} strokeWidth={2} />
           </div>
-          <h3 className="text-xs font-black text-brand-500 dark:text-brand-400 uppercase tracking-wider">
+          <h3 className="text-xs font-bold text-brand-600 dark:text-brand-300 uppercase tracking-wide">
             {title}
           </h3>
         </div>
         
         <div className="flex items-end justify-between gap-4">
           <div>
-            <div className="text-2xl sm:text-3xl font-black text-brand-900 dark:text-brand-50 tracking-tight">
+            <div className="text-2xl sm:text-3xl font-bold text-brand-900 dark:text-brand-50 tracking-tight tabular-nums break-words">
               {value}
             </div>
             {subtext && (

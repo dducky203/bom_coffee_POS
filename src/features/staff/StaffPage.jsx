@@ -254,7 +254,7 @@ export function StaffPage() {
         <div className="flex items-center gap-2">
           <span>Hiển thị</span>
           <select
-            className="h-8 px-2 border border-brand-200 dark:border-brand-700 rounded-lg bg-white dark:bg-brand-800 text-brand-900 dark:text-brand-50 outline-none text-xs font-medium"
+            className="min-h-11 px-2 border border-brand-200 dark:border-brand-700 rounded-lg bg-white dark:bg-brand-800 text-brand-900 dark:text-brand-50 outline-none text-xs font-medium"
             value={size}
             onChange={(e) => { setSize(Number(e.target.value)); setPage(0) }}
           >
@@ -372,8 +372,8 @@ export function StaffPage() {
       {/* Staff List: Desktop Table View (hidden md:block) */}
       <div className="hidden md:block bg-white dark:bg-brand-800 rounded-2xl border border-brand-200 dark:border-brand-700 overflow-hidden shadow-sm">
         {isLoading && <p className="p-6 text-brand-500 text-sm text-center">Đang tải danh sách nhân viên...</p>}
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+        <div className="max-h-[65dvh] overflow-auto custom-scrollbar">
+          <table className="w-full min-w-[800px] text-sm">
             <thead className="bg-brand-50 dark:bg-brand-850 text-brand-700 dark:text-brand-300 border-b border-brand-200 dark:border-brand-700">
               <tr>
                 <th className="text-left font-bold px-4 py-3.5">Nhân viên</th>

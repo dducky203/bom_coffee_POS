@@ -22,12 +22,14 @@ Hệ thống quản lý bán hàng (POS - Point of Sale), theo dõi giờ chơi 
 - **Hỗ trợ chơi nhiều phiên**: Lưu lịch sử các phiên chơi bi-a đã kết thúc trong cùng một đơn hàng.
 
 ### 👨‍🍳 3. Màn Hình Pha Chế KDS (Kitchen Display System) & Giọng Đọc Tiếng Việt
-- **Phân loại trạng thái**: Chờ làm (`PENDING`), Đang làm (`IN_PROGRESS`), Đã xong (`DONE`).
-- **Thông báo giọng nói Tiếng Việt (Text-to-Speech)**:
-  - Tự động đọc thông báo phát ra loa khi có đơn mới: *"Có đơn mới. Bàn 1. 3 món."*
-  - Phát tiếng chuông cảnh báo Ding-Dong (Web Audio API) khi có đơn chờ.
-  - Tự động nhắc nhở định kỳ **2 phút/lần** nếu còn đơn chưa xử lý.
-- **Công tắc Bật / Tắt âm thanh**: Cho phép pha chế chủ động bật/tắt âm thanh kèm lưu cấu hình (`localStorage`).
+- **Theo món / Theo bàn**: mặc định gom theo ID món, cộng số lượng giữa các bàn kể cả khác topping hoặc yêu cầu pha chế; size, nóng/lạnh, đá, đường, topping và ghi chú hiển thị riêng từng dòng, luôn giữ chi tiết bàn, đơn và lượt gọi.
+- **Hàng đợi làm việc `/kds`**: món được tự động nhận ngay khi nhân viên gửi order. Pha chế chỉ xem tổng số lượng, bàn và yêu cầu riêng; mỗi dòng chỉ có **Hủy món**, không cần bấm nhận/xong. Nhân viên phục vụ xác nhận **Đã giao** trên màn Order để món rời KDS; không tự hoàn thành theo thời gian.
+- **Thanh toán & trả bàn**: tự hủy số món chưa xác nhận đã giao, trừ đúng phần đó trước khi thu tiền và đưa vào lịch sử hủy. Phần đã giao vẫn tính tiền. Luồng **Gửi & thanh toán** trả trước vẫn giữ món để pha.
+- **Lịch sử pha chế `/kds/history`**: màn riêng, mở bằng nút **Lịch sử** trên KDS; lọc khoảng ngày, trạng thái đã xong/đã phục vụ/đã hủy, tìm món/bàn/mã đơn và phân trang. Chỉ xem, không thao tác nhận/xong/hủy tại đây. **Ra món** thực hiện ở màn Order của phục vụ.
+- **Đồng bộ realtime**: WebSocket, tải lại sau kết nối lại và polling dự phòng; kiểm tra phiên bản để tránh giao/hủy trùng. Món gọi thêm tự cộng vào nhóm nhưng giữ dòng và thời gian riêng.
+- **Thẻ rõ ràng**: khoảng cách 20–24px, nền hàng đợi riêng, tổng số lượng nổi bật, từng bàn nằm trong khung riêng. Tìm món/bàn/mã đơn, cảnh báo chờ lâu trong **Tùy chọn** (mặc định 10 phút).
+- **Âm thanh**: thông báo số món mới, ví dụ *"Có thêm 3 món cần pha chế"*. Bật/tắt và lưu lựa chọn trên thiết bị. Không tự nhắc lại mỗi 2 phút.
+- Chi tiết vận hành, dữ liệu và triển khai: [Hướng dẫn nâng cấp KDS](docs/KDS_UPGRADE.md).
 
 ### 💳 4. Thanh Toán & Giải Phóng Bàn (Payment & Table Release)
 - **Hình thức thanh toán**: Trả trước (`BEFORE`) hoặc Trả sau (`AFTER`).
@@ -49,6 +51,8 @@ Tích hợp 5 loại biểu đồ tương tác (**Recharts**):
 - **Chi tiết đơn hàng**: Xem lại đầy đủ các món đã gọi, tiền giờ bi-a, mã giảm giá, thời gian tạo/đóng và nhân viên phụ trách.
 
 ### 📱 7. Giao Diện Responsive & Dark Mode
+- **KDS trên điện thoại/tablet**: ô tìm kiếm đủ chiều ngang trên điện thoại; tùy chọn thu gọn; thẻ món tự chia cột theo chiều rộng thực tế. Nút nhận/xong tối thiểu 48px, nút công cụ tối thiểu 44px; hỗ trợ cuộn khi xoay ngang màn hình thấp.
+- **Hoàn thành một phần**: bảng trượt từ dưới trên điện thoại dọc, hộp thoại trên tablet; danh sách bàn cuộn riêng, nút xác nhận luôn ở cuối hộp thoại. Ô nhập số dùng bàn phím số và chữ 16px; chừa vùng an toàn cho màn hình có tai thỏ/thanh Home.
 - **Điều hướng Mobile thông minh**: Thanh bottom nav ưu tiên các mục vận hành chính (Sơ đồ bàn, Pha chế KDS, Lịch sử đơn) + Nút **"Khác"** mở bảng slide-up drawer cho các mục quản lý.
 - **Giao diện Tối (Dark Mode)**: Tối ưu cho mắt nhân viên làm việc ca đêm.
 

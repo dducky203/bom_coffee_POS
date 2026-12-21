@@ -20,8 +20,7 @@ import {
 } from 'lucide-react'
 
 const COLOR_PALETTE = [
-  '#a37b67', '#ea580c', '#0f766e', '#3b82f6', 
-  '#8b5cf6', '#ec4899', '#f59e0b', '#10b981'
+  '#785441', '#a37b67', '#c2784a', '#0f766e', '#b2998c'
 ]
 
 const METHOD_CONFIG = {

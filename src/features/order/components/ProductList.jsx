@@ -1,4 +1,4 @@
-import { Coffee, Flame, Plus, Search, X } from 'lucide-react'
+import { Coffee, Plus, Search, X } from 'lucide-react'
 import { formatCurrency } from '../../../shared/lib/utils'
 
 export function ProductList({
@@ -9,7 +9,6 @@ export function ProductList({
   searchQuery,
   setSearchQuery,
   filteredProducts,
-  isDesktopCartVisible,
   setSelectedProduct,
 }) {
   return (
@@ -20,8 +19,9 @@ export function ProductList({
           <button
             type="button"
             onClick={() => setActiveCategory('ALL')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-all ${!activeCategory || activeCategory === 'ALL'
-                ? 'bg-gradient-to-r from-brand-600 to-brand-700 text-white shadow-md shadow-brand-600/20 scale-[1.02]'
+            aria-pressed={!activeCategory || activeCategory === 'ALL'}
+            className={`min-h-11 px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${!activeCategory || activeCategory === 'ALL'
+                ? 'bg-brand-600 text-white'
                 : 'bg-white dark:bg-brand-800 text-brand-700 dark:text-brand-300 hover:bg-brand-100/60 dark:hover:bg-brand-700 border border-brand-200/80 dark:border-brand-700'
               }`}
           >
@@ -34,9 +34,10 @@ export function ProductList({
               <button
                 key={cat.id}
                 type="button"
+                aria-pressed={isActive}
                 onClick={() => setActiveCategory(cat.id)}
-                className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-all ${isActive
-                    ? 'bg-gradient-to-r from-brand-600 to-brand-700 text-white shadow-md shadow-brand-600/20 scale-[1.02]'
+                className={`min-h-11 px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${isActive
+                    ? 'bg-brand-600 text-white'
                     : 'bg-white dark:bg-brand-800 text-brand-700 dark:text-brand-300 hover:bg-brand-100/60 dark:hover:bg-brand-700 border border-brand-200/80 dark:border-brand-700'
                   }`}
               >
@@ -51,16 +52,18 @@ export function ProductList({
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-brand-400" />
           <input
             type="text"
+            aria-label="Tìm tên món"
             placeholder="Tìm tên món..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full h-10 pl-9 pr-8 rounded-xl border border-brand-200/80 dark:border-brand-700 bg-white dark:bg-brand-800 text-xs font-medium text-brand-900 dark:text-brand-50 outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 transition-all placeholder:text-brand-400"
+            className="w-full min-h-11 pl-9 pr-12 rounded-xl border border-brand-200/80 dark:border-brand-700 bg-white dark:bg-brand-800 text-sm font-medium text-brand-900 dark:text-brand-50 outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 transition-colors placeholder:text-brand-400"
           />
           {searchQuery && (
             <button
               type="button"
+              aria-label="Xóa tìm kiếm"
               onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-brand-400 hover:text-brand-700 dark:hover:text-brand-200 p-0.5"
+              className="absolute right-0 top-1/2 -translate-y-1/2 pos-touch flex items-center justify-center text-brand-400 hover:text-brand-700 dark:hover:text-brand-200"
             >
               <X size={14} />
             </button>
@@ -76,47 +79,32 @@ export function ProductList({
             <p className="text-sm font-medium">Không tìm thấy món nước nào phù hợp</p>
           </div>
         ) : (
-          <div className={`grid gap-3.5 sm:gap-4 ${isDesktopCartVisible
-              ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4'
-              : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6'
-            }`}>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,9.5rem),1fr))] gap-3 sm:gap-4">
             {filteredProducts.map(product => {
-              const hasCustomOptions = product.hasDrinkOptions !== false
               return (
-                <div
+                <button
                   key={product.id}
+                  type="button"
                   onClick={() => setSelectedProduct(product)}
                   title={product.name}
-                  className="group cursor-pointer rounded-2xl border border-brand-200/70 dark:border-brand-700/80 bg-white dark:bg-brand-800 shadow-sm hover:shadow-xl hover:border-brand-400 dark:hover:border-brand-500 transition-all duration-300 overflow-hidden flex flex-col justify-between"
+                  aria-label={`${product.name}, ${formatCurrency(product.basePrice)}. Thêm món`}
+                  className="group min-w-0 text-left cursor-pointer rounded-xl border border-brand-200 dark:border-brand-700 bg-white dark:bg-brand-800 shadow-sm hover:shadow-md hover:border-brand-500 transition-colors duration-200 overflow-hidden flex flex-col justify-between touch-manipulation"
                 >
                   {/* Image Container */}
-                  <div className="h-36 sm:h-40 bg-gradient-to-br from-brand-100/60 to-brand-50 dark:from-brand-850 dark:to-brand-800 relative overflow-hidden flex items-center justify-center">
+                  <div className="h-28 sm:h-32 bg-brand-100 dark:bg-brand-850 relative overflow-hidden flex items-center justify-center">
                     {product.imageUrl ? (
                       <img
                         src={product.imageUrl}
                         alt={product.name}
-                        className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+                        loading="lazy" decoding="async"
+                        className="w-full h-full object-cover"
                       />
                     ) : (
-                      <div className="flex flex-col items-center text-brand-400 dark:text-brand-600 group-hover:scale-110 transition-transform duration-300">
+                      <div className="flex flex-col items-center text-brand-400 dark:text-brand-600">
                         <Coffee size={36} strokeWidth={1.5} />
                       </div>
                     )}
 
-                    {/* HOT Tag */}
-                    {hasCustomOptions && (
-                      <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 bg-gradient-to-r from-red-600 via-orange-500 to-amber-500 text-white px-2.5 py-0.5 rounded-full text-[10px] uppercase font-black tracking-wider shadow-md shadow-orange-500/40 animate-pulse border border-amber-300/40 z-10">
-                        <Flame size={12} className="fill-amber-200 text-amber-100 animate-bounce" />
-                        HOT
-                      </span>
-                    )}
-
-                    {/* Hover Overlay Icon */}
-                    <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center pointer-events-none">
-                      <div className="w-10 h-10 rounded-full bg-brand-600 text-white flex items-center justify-center shadow-xl transform scale-75 group-hover:scale-100 transition-transform duration-300">
-                        <Plus size={22} strokeWidth={3} />
-                      </div>
-                    </div>
                   </div>
 
                   {/* Card Content Area */}
@@ -136,12 +124,12 @@ export function ProductList({
                       <span className="text-sm font-black text-brand-900 dark:text-brand-50">
                         {formatCurrency(product.basePrice)}
                       </span>
-                      <div className="w-7 h-7 rounded-lg bg-brand-50 dark:bg-brand-700 text-brand-600 dark:text-brand-200 group-hover:bg-brand-600 group-hover:text-white dark:group-hover:bg-brand-600 flex items-center justify-center transition-all duration-200 shadow-sm">
+                      <div className="w-11 h-11 rounded-lg bg-brand-100 dark:bg-brand-700 text-brand-600 dark:text-brand-200 group-hover:bg-brand-600 group-hover:text-white flex items-center justify-center transition-colors duration-200">
                         <Plus size={16} strokeWidth={2.5} />
                       </div>
                     </div>
                   </div>
-                </div>
+                </button>
               )
             })}
           </div>

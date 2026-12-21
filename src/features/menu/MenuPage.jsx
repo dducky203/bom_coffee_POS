@@ -237,10 +237,10 @@ export function MenuPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-brand-900">Quản lý món & giá</h1>
+          <h1 className="text-2xl font-bold text-brand-900 dark:text-brand-50">Quản lý món & giá</h1>
           <p className="text-brand-500">Thêm, sửa, ẩn danh mục và món nước</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => { setError(''); setCategoryForm({ ...emptyCategory }) }}>
             <Plus size={16} className="mr-2" /> Danh mục
           </Button>
@@ -260,12 +260,13 @@ export function MenuPage() {
         </div>
       </div>
 
-      {error && <p className="text-red-600 text-sm">{error}</p>}
+      {error && <p role="alert" className="text-red-700 dark:text-red-300 text-sm">{error}</p>}
 
       <div className="flex gap-2 overflow-x-auto pb-1">
         <button
           onClick={() => setCategoryFilter('ALL')}
-          className={`px-4 py-2 rounded-xl text-sm font-medium whitespace-nowrap ${categoryFilter === 'ALL' ? 'bg-brand-600 text-white' : 'bg-white border border-brand-200 text-brand-700'}`}
+          aria-pressed={categoryFilter === 'ALL'}
+          className={`min-h-11 px-4 py-2 rounded-xl text-sm font-medium whitespace-nowrap ${categoryFilter === 'ALL' ? 'bg-brand-600 text-white' : 'bg-white dark:bg-brand-800 border border-brand-200 dark:border-brand-700 text-brand-700 dark:text-brand-200'}`}
         >
           Tất cả
         </button>
@@ -273,7 +274,8 @@ export function MenuPage() {
           <button
             key={cat.id}
             onClick={() => setCategoryFilter(String(cat.id))}
-            className={`px-4 py-2 rounded-xl text-sm font-medium whitespace-nowrap ${String(cat.id) === String(categoryFilter) ? 'bg-brand-600 text-white' : 'bg-white border border-brand-200 text-brand-700'}`}
+            aria-pressed={String(cat.id) === String(categoryFilter)}
+            className={`min-h-11 px-4 py-2 rounded-xl text-sm font-medium whitespace-nowrap ${String(cat.id) === String(categoryFilter) ? 'bg-brand-600 text-white' : 'bg-white dark:bg-brand-800 border border-brand-200 dark:border-brand-700 text-brand-700 dark:text-brand-200'}`}
           >
             {cat.name}{!cat.active ? ' (ẩn)' : ''}
           </button>
@@ -281,7 +283,7 @@ export function MenuPage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="bg-white rounded-xl border border-brand-200 overflow-hidden">
+        <div className="bg-white dark:bg-brand-800 rounded-xl border border-brand-200 dark:border-brand-700 overflow-hidden">
           <div className="px-4 py-3 border-b border-brand-100 font-semibold">Danh mục</div>
           {loadingCats && <p className="p-4 text-brand-500 text-sm">Đang tải...</p>}
           <div className="divide-y divide-brand-100">
@@ -295,10 +297,10 @@ export function MenuPage() {
                   </p>
                 </div>
                 <div className="flex gap-1">
-                  <button className="p-2 text-brand-600 hover:bg-brand-50 rounded-lg" onClick={() => { setError(''); setCategoryForm({ id: cat.id, name: cat.name, sortOrder: cat.sortOrder, active: cat.active }) }}>
+                  <button type="button" aria-label={`Sửa danh mục ${cat.name}`} className="pos-touch flex items-center justify-center text-brand-600 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-brand-700 rounded-lg" onClick={() => { setError(''); setCategoryForm({ id: cat.id, name: cat.name, sortOrder: cat.sortOrder, active: cat.active }) }}>
                     <Pencil size={16} />
                   </button>
-                  <button className="p-2 text-red-500 hover:bg-red-50 rounded-lg" onClick={() => { if (confirm(`Ẩn danh mục "${cat.name}"?`)) deleteCategory.mutate(cat.id) }}>
+                  <button type="button" aria-label={`Ẩn danh mục ${cat.name}`} className="pos-touch flex items-center justify-center text-red-600 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950 rounded-lg" onClick={() => { if (confirm(`Ẩn danh mục "${cat.name}"?`)) deleteCategory.mutate(cat.id) }}>
                     <Trash2 size={16} />
                   </button>
                 </div>
@@ -315,8 +317,8 @@ export function MenuPage() {
             </span>
           </div>
           {loadingProducts && <p className="p-4 text-brand-500 text-sm">Đang tải danh sách món...</p>}
-          <div className="overflow-x-auto custom-scrollbar">
-            <table className="w-full text-sm">
+          <div className="max-h-[65dvh] overflow-auto custom-scrollbar">
+            <table className="w-full min-w-[640px] text-sm">
               <thead className="bg-brand-50/60 dark:bg-brand-800/60 text-brand-600 dark:text-brand-400 border-b border-brand-100 dark:border-brand-800">
                 <tr>
                   <th className="text-left font-bold px-4 py-3">Món nước</th>
@@ -366,7 +368,8 @@ export function MenuPage() {
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
                       <button
-                        className="p-2 text-brand-600 dark:text-brand-300 hover:bg-brand-100 dark:hover:bg-brand-800 rounded-xl transition-all mr-1"
+                        aria-label={`Sửa món ${product.name}`}
+                        className="pos-touch inline-flex items-center justify-center text-brand-600 dark:text-brand-300 hover:bg-brand-100 dark:hover:bg-brand-800 rounded-xl transition-colors mr-1"
                         onClick={() => {
                           setError('')
                           clearLocalImage()
@@ -387,7 +390,8 @@ export function MenuPage() {
                         <Pencil size={16} />
                       </button>
                       <button
-                        className="p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-xl transition-all"
+                        aria-label={`Ẩn món ${product.name}`}
+                        className="pos-touch inline-flex items-center justify-center text-red-600 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-xl transition-colors"
                         onClick={() => { if (confirm(`Ẩn món "${product.name}"?`)) deleteProduct.mutate(product.id) }}
                         title="Xóa / Ẩn món"
                       >
@@ -407,10 +411,10 @@ export function MenuPage() {
         </div>
       </div>
 
-      <div className="bg-white rounded-xl border border-brand-200 overflow-hidden">
+      <div className="bg-white dark:bg-brand-800 rounded-xl border border-brand-200 dark:border-brand-700 overflow-hidden">
         <div className="px-4 py-3 border-b border-brand-100 font-semibold">Topping (thêm tiền khi chọn)</div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+        <div className="max-h-[50dvh] overflow-auto custom-scrollbar">
+          <table className="w-full min-w-[520px] text-sm">
             <thead className="bg-brand-50 text-brand-600">
               <tr>
                 <th className="text-left font-medium px-4 py-3">Tên</th>
@@ -426,7 +430,7 @@ export function MenuPage() {
                   <td className="px-4 py-3 text-right">{Number(topping.extraPrice) > 0 ? formatCurrency(topping.extraPrice) : 'Free'}</td>
                   <td className="px-4 py-3">{topping.defaultTopping ? 'Có' : 'Không'}</td>
                   <td className="px-4 py-3 text-right whitespace-nowrap">
-                    <button className="p-2 text-brand-600 hover:bg-brand-50 rounded-lg" onClick={() => {
+                    <button type="button" aria-label={`Sửa topping ${topping.name}`} className="pos-touch inline-flex items-center justify-center text-brand-600 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-brand-700 rounded-lg" onClick={() => {
                       setError('')
                       setToppingForm({
                         id: topping.id,
@@ -439,7 +443,7 @@ export function MenuPage() {
                     }}>
                       <Pencil size={16} />
                     </button>
-                    <button className="p-2 text-red-500 hover:bg-red-50 rounded-lg" onClick={() => { if (confirm(`Ẩn topping "${topping.name}"?`)) deleteTopping.mutate(topping.id) }}>
+                    <button type="button" aria-label={`Ẩn topping ${topping.name}`} className="pos-touch inline-flex items-center justify-center text-red-600 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950 rounded-lg" onClick={() => { if (confirm(`Ẩn topping "${topping.name}"?`)) deleteTopping.mutate(topping.id) }}>
                       <Trash2 size={16} />
                     </button>
                   </td>

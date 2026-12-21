@@ -2,16 +2,17 @@ import { Ban, CheckCheck, CheckCircle2, Minus, MoreHorizontal, PanelRightClose, 
 import { Badge } from '../../../shared/components/Badge'
 import { Button } from '../../../shared/components/Button'
 import { buildDrinkNote } from '../../../shared/lib/drinkOptions'
+import { availableFor, quantities } from '../../kds/preparation'
 import { durationSecondsBetween, formatCurrency, formatPlayDuration, formatTimeOnly } from '../../../shared/lib/utils'
 
 export function OrderCart({
   isCartOpen, setIsCartOpen, isDesktopCartVisible, setIsDesktopCartVisible,
   cart, table, customerName, setCustomerName, order, showCartOptions, setShowCartOptions,
   setShowCancelOrderModal, cancelWholeOrder, isBilliard, finishedSessions, liveBilliard,
-  startBilliard, stopBilliard, playingElapsed, now, activeOrderItems, cancelledOrderItems,
+  startBilliard, stopBilliard, onRequestStartBilliard, lastStoppedBilliardSessionId, playingElapsed, now, activeOrderItems, cancelledOrderItems,
   updateAllItemsStatus, cancelOrderItem, setCancelItemTarget, updateItemStatus, itemStatusLabel,
   removeItem, changeQty, error, totalAmount, payTiming, setPayTiming, paymentMethod, setPaymentMethod,
-  PAYMENT_METHODS, sendOrder, checkout, numericTableId
+  PAYMENT_METHODS, sendOrder, checkout, numericTableId, onEditQuantity, checkoutCancellation, checkoutTotal
 }) {
   const handlePrint = (e) => {
     if (e) {
@@ -35,9 +36,8 @@ export function OrderCart({
         />
       )}
       {/* Cart Container */}
-{/* Cart Container */}
         <div className={`
-        fixed inset-y-0 right-0 z-50 w-full sm:w-[400px] bg-white dark:bg-brand-800 flex flex-col shadow-2xl transition-all duration-300 transform 
+        fixed inset-y-0 right-0 z-50 w-full sm:w-[400px] bg-white dark:bg-brand-800 flex flex-col shadow-2xl transition-transform duration-200 transform
         lg:relative lg:translate-x-0 lg:shadow-none lg:z-auto lg:rounded-xl lg:border lg:border-brand-200 lg:dark:border-brand-700
         ${isCartOpen ? 'translate-x-0' : 'translate-x-full lg:translate-x-0'}
         ${isDesktopCartVisible ? 'lg:w-96 lg:ml-6 lg:flex' : 'lg:w-0 lg:ml-0 lg:hidden'}
@@ -64,7 +64,7 @@ export function OrderCart({
                     <button
                       type="button"
                       onClick={() => setShowCartOptions(v => !v)}
-                      className="p-1.5 rounded-lg text-brand-400 hover:text-brand-700 dark:hover:text-brand-200 hover:bg-brand-100 dark:hover:bg-brand-700 transition-colors"
+                      className="pos-touch flex items-center justify-center rounded-lg text-brand-500 hover:text-brand-700 dark:hover:text-brand-200 hover:bg-brand-100 dark:hover:bg-brand-700 transition-colors"
                       title="Tùy chọn"
                       aria-label="Tùy chọn đơn"
                     >
@@ -86,7 +86,7 @@ export function OrderCart({
                               setShowCartOptions(false)
                               setShowCancelOrderModal(true)
                             }}
-                            className="w-full flex items-center gap-2 px-3 py-2 text-left text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors disabled:opacity-50"
+                            className="w-full min-h-11 flex items-center gap-2 px-3 py-2 text-left text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors disabled:opacity-50"
                           >
                             <Ban size={14} />
                             Hủy cả đơn
@@ -114,7 +114,7 @@ export function OrderCart({
               placeholder="Tên chủ bàn / Khách hàng (Tùy chọn)"
               value={customerName}
               onChange={(e) => setCustomerName(e.target.value)}
-              className="w-full px-3 py-2 border border-brand-200/80 dark:border-brand-700 rounded-lg text-sm outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 bg-white dark:bg-brand-900 text-brand-900 dark:text-brand-50 placeholder:text-brand-400"
+              className="w-full min-h-11 px-3 py-2 border border-brand-200/80 dark:border-brand-700 rounded-lg text-sm outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 bg-white dark:bg-brand-900 text-brand-900 dark:text-brand-50 placeholder:text-brand-400"
             />
           </div>
 
@@ -141,8 +141,10 @@ export function OrderCart({
                   </div>
                 )}
                 {!liveBilliard && (
-                  <Button type="button" className="w-full bg-blue-600 hover:bg-blue-700 text-white" onClick={() => startBilliard.mutate()} disabled={startBilliard.isPending}>
-                    Bắt đầu tính giờ
+                  <Button type="button" className="w-full bg-blue-600 hover:bg-blue-700 text-white"
+                    onClick={() => finishedSessions.length > 0 || lastStoppedBilliardSessionId != null ? onRequestStartBilliard() : startBilliard.mutate()}
+                    disabled={startBilliard.isPending || stopBilliard.isPending}>
+                    {finishedSessions.length > 0 || lastStoppedBilliardSessionId != null ? 'Bắt đầu phiên mới' : 'Bắt đầu tính giờ'}
                   </Button>
                 )}
                 {liveBilliard && (
@@ -194,25 +196,26 @@ export function OrderCart({
                       Món đã gửi bếp ({activeOrderItems.length})
                     </p>
                   </div>
-                  {activeOrderItems.some(i => i.status !== 'DONE' && i.status !== 'SERVED') && (
+                  {activeOrderItems.some(i => availableFor(i, 'SERVE') > 0) && (
                     <button
                       type="button"
                       disabled={updateAllItemsStatus.isPending}
                       onClick={() => {
-                        const unfinished = activeOrderItems.filter(i => i.status !== 'DONE' && i.status !== 'SERVED')
-                        updateAllItemsStatus.mutate({ items: unfinished, status: 'DONE' })
+                        const ready = activeOrderItems.filter(i => availableFor(i, 'SERVE') > 0)
+                        updateAllItemsStatus.mutate({ items: ready })
                       }}
                       className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-950/60 hover:bg-emerald-200 dark:hover:bg-emerald-900/80 rounded-lg border border-emerald-300 dark:border-emerald-700/60 transition-colors disabled:opacity-50 shrink-0"
                       title="Xác nhận đã bưng toàn bộ đồ uống ra bàn"
                     >
                       <CheckCheck size={14} />
-                      <span>Ra tất cả</span>
+                      <span>Đã giao tất cả</span>
                     </button>
                   )}
                 </div>
 
                 <div className="space-y-2">
                   {activeOrderItems.map(item => {
+                    const counts = quantities(item)
                     const isDone = item.status === 'DONE' || item.status === 'SERVED'
                     const isPending = item.status === 'PENDING'
                     return (
@@ -234,6 +237,9 @@ export function OrderCart({
                                 Lưu ý: {item.note}
                               </p>
                             )}
+                            {counts.PENDING > 0 && !item.startedQuantity && <button type="button" onClick={() => onEditQuantity(item)}
+                              className="min-h-11 px-2 text-xs font-semibold text-brand-700 dark:text-brand-300 underline">Sửa số lượng</button>}
+                            <p className="text-xs text-brand-500 mt-1">Chưa giao {availableFor(item, 'SERVE')} · Đã giao {counts.SERVED}</p>
                           </div>
 
                           <div className="flex items-center gap-1.5 shrink-0">
@@ -246,7 +252,7 @@ export function OrderCart({
                                   : 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 border-blue-200 dark:border-blue-800'
                               }`}
                             >
-                              {itemStatusLabel(item.status)}
+                              {counts.DONE > 0 ? `${counts.DONE} xong, chờ phục vụ` : itemStatusLabel(item.status)}
                             </span>
 
                             <button
@@ -260,16 +266,16 @@ export function OrderCart({
                               <X size={15} strokeWidth={2.5} />
                             </button>
 
-                            {!isDone && (
+                            {availableFor(item, 'SERVE') > 0 && (
                               <button
                                 type="button"
                                 disabled={updateItemStatus.isPending}
-                                onClick={() => updateItemStatus.mutate({ item, status: 'DONE' })}
+                                onClick={() => updateItemStatus.mutate({ item })}
                                 className="flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-500 rounded-lg shadow-sm transition-all active:scale-95 disabled:opacity-50"
                                 title="Xác nhận món này đã bưng ra bàn"
                               >
                                 <CheckCircle2 size={13} />
-                                <span>Ra món</span>
+                                <span>Đã giao {availableFor(item, 'SERVE')}</span>
                               </button>
                             )}
                           </div>
@@ -311,7 +317,8 @@ export function OrderCart({
                     <span className="font-semibold text-sm line-clamp-2 pr-2">{item.product.name}</span>
                     <button
                       onClick={() => removeItem(item.id)}
-                      className="text-red-400 hover:text-red-600 p-1"
+                      aria-label={`Xóa ${item.product.name} khỏi giỏ`}
+                      className="pos-touch flex items-center justify-center text-red-600 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950 rounded-lg"
                     >
                       <Trash2 size={16} />
                     </button>
@@ -323,6 +330,8 @@ export function OrderCart({
                       sugar: item.options?.sugar ?? 100,
                       toppings: item.toppings || [],
                       extraNote: item.options?.extraNote,
+                      size: item.options?.size,
+                      temperature: item.options?.temperature,
                     })}
                   </p>
 
@@ -334,14 +343,16 @@ export function OrderCart({
                     <div className="flex items-center gap-2 bg-white dark:bg-brand-800 rounded-md border border-brand-200 p-0.5">
                       <button
                         onClick={() => changeQty(item.id, -1)}
-                        className="p-1 text-brand-600 hover:bg-brand-100 rounded"
+                        aria-label={`Giảm số lượng ${item.product.name}`}
+                        className="pos-touch flex items-center justify-center text-brand-600 hover:bg-brand-100 rounded"
                       >
                         <Minus size={14} />
                       </button>
                       <span className="text-sm font-bold w-6 text-center">{item.quantity}</span>
                       <button
                         onClick={() => changeQty(item.id, 1)}
-                        className="p-1 text-brand-600 hover:bg-brand-100 rounded"
+                        aria-label={`Tăng số lượng ${item.product.name}`}
+                        className="pos-touch flex items-center justify-center text-brand-600 hover:bg-brand-100 rounded"
                       >
                         <Plus size={14} />
                       </button>
@@ -352,8 +363,8 @@ export function OrderCart({
             )}
           </div>
 
-          <div className="p-4 bg-brand-50/50 border-t border-brand-100 dark:border-brand-700 space-y-3">
-            {error && <p className="text-sm text-red-600">{error}</p>}
+          <div className="p-3 sm:p-4 bg-brand-50 dark:bg-brand-900 border-t border-brand-200 dark:border-brand-700 space-y-3 max-h-[48dvh] overflow-y-auto shrink-0">
+            {error && <p role="alert" className="text-sm pos-status-error">{error}</p>}
             <div className="flex justify-between items-center text-lg">
               <span className="font-medium text-brand-600">Tổng cộng:</span>
               <span className="font-bold text-brand-900 dark:text-brand-50 text-xl">
@@ -366,14 +377,16 @@ export function OrderCart({
                 <button
                   type="button"
                   onClick={() => setPayTiming('AFTER')}
-                  className={`h-10 rounded-lg text-sm font-medium border ${payTiming === 'AFTER' ? 'bg-brand-600 text-white border-brand-600' : 'bg-white border-brand-200 text-brand-700'}`}
+                  aria-pressed={payTiming === 'AFTER'}
+                  className={`min-h-11 rounded-lg text-sm font-medium border ${payTiming === 'AFTER' ? 'bg-brand-600 text-white border-brand-600' : 'bg-white dark:bg-brand-800 border-brand-200 dark:border-brand-700 text-brand-700 dark:text-brand-200'}`}
                 >
                   Trả sau
                 </button>
                 <button
                   type="button"
                   onClick={() => setPayTiming('BEFORE')}
-                  className={`h-10 rounded-lg text-sm font-medium border ${payTiming === 'BEFORE' ? 'bg-brand-600 text-white border-brand-600' : 'bg-white border-brand-200 text-brand-700'}`}
+                  aria-pressed={payTiming === 'BEFORE'}
+                  className={`min-h-11 rounded-lg text-sm font-medium border ${payTiming === 'BEFORE' ? 'bg-brand-600 text-white border-brand-600' : 'bg-white dark:bg-brand-800 border-brand-200 dark:border-brand-700 text-brand-700 dark:text-brand-200'}`}
                 >
                   Trả trước
                 </button>
@@ -384,7 +397,8 @@ export function OrderCart({
                     key={m.value}
                     type="button"
                     onClick={() => setPaymentMethod(m.value)}
-                    className={`h-10 rounded-xl text-xs font-bold transition-all border ${paymentMethod === m.value
+                    aria-pressed={paymentMethod === m.value}
+                    className={`min-h-11 rounded-xl text-xs font-bold transition-colors border ${paymentMethod === m.value
                         ? 'bg-brand-600 text-white border-brand-600 shadow-md shadow-brand-600/20'
                         : 'bg-white dark:bg-brand-800 border-brand-200/80 dark:border-brand-700 text-brand-700 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-brand-700'
                       }`}
@@ -430,6 +444,13 @@ export function OrderCart({
                   ? `Gửi & thanh toán (${cart.length} món)`
                   : `Gửi order — trả sau (${cart.length} món)`}
             </Button>
+            {order && activeOrderItems.some(item => availableFor(item, 'SERVE') > 0) && (
+              <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 p-3 text-xs leading-relaxed text-brand-800 dark:text-brand-200 space-y-1">
+                <p>Trả bàn sẽ hủy {checkoutCancellation.quantity} món chưa giao, trừ {formatCurrency(checkoutCancellation.amount)}.</p>
+                <p className="font-bold">Cần thanh toán khi trả bàn: {formatCurrency(checkoutTotal)}</p>
+                <p>Hãy xác nhận đúng các món đã ra bàn trước khi thanh toán. Gửi & thanh toán trả trước vẫn giữ món để pha.</p>
+              </div>
+            )}
             <div className={`grid ${order ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
               {order && (
                 <Button

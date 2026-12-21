@@ -1,19 +1,22 @@
+import { lazy } from 'react'
 import { createBrowserRouter, Navigate } from 'react-router-dom'
 import { Layout } from './Layout'
 import { LoginPage } from '../features/auth/LoginPage'
 import { ForbiddenPage } from '../features/auth/ForbiddenPage'
 import { ProtectedRoute } from '../features/auth/ProtectedRoute'
-import { TableMapPage } from '../features/order/TableMapPage'
-import { OrderPage } from '../features/order/OrderPage'
-import { KdsPage } from '../features/kds/KdsPage'
-import { BilliardPage } from '../features/billiard/BilliardPage'
-import { DashboardPage } from '../features/report/DashboardPage'
-import { MenuPage } from '../features/menu/MenuPage'
-import { BilliardPricingPage } from '../features/billiard/BilliardPricingPage'
-import { HistoryPage } from '../features/history/HistoryPage'
-import { OrderDetailPage } from '../features/history/OrderDetailPage'
-import { StaffPage } from '../features/staff/StaffPage'
-import { TablesAdminPage } from '../features/table/TablesAdminPage'
+const lazyPage = (load, name) => lazy(() => load().then(module => ({ default: module[name] })))
+const TableMapPage = lazyPage(() => import('../features/order/TableMapPage'), 'TableMapPage')
+const OrderPage = lazyPage(() => import('../features/order/OrderPage'), 'OrderPage')
+const KdsPage = lazyPage(() => import('../features/kds/KdsPage'), 'KdsPage')
+const KdsHistoryPage = lazyPage(() => import('../features/kds/KdsHistoryPage'), 'KdsHistoryPage')
+const BilliardPage = lazyPage(() => import('../features/billiard/BilliardPage'), 'BilliardPage')
+const DashboardPage = lazyPage(() => import('../features/report/DashboardPage'), 'DashboardPage')
+const MenuPage = lazyPage(() => import('../features/menu/MenuPage'), 'MenuPage')
+const BilliardPricingPage = lazyPage(() => import('../features/billiard/BilliardPricingPage'), 'BilliardPricingPage')
+const HistoryPage = lazyPage(() => import('../features/history/HistoryPage'), 'HistoryPage')
+const OrderDetailPage = lazyPage(() => import('../features/history/OrderDetailPage'), 'OrderDetailPage')
+const StaffPage = lazyPage(() => import('../features/staff/StaffPage'), 'StaffPage')
+const TablesAdminPage = lazyPage(() => import('../features/table/TablesAdminPage'), 'TablesAdminPage')
 
 export const router = createBrowserRouter([
   {
@@ -53,6 +56,14 @@ export const router = createBrowserRouter([
         element: (
           <ProtectedRoute allowedRoles={['ADMIN', 'BARTENDER', 'WAITER', 'CASHIER']}>
             <KdsPage />
+          </ProtectedRoute>
+        )
+      },
+      {
+        path: 'kds/history',
+        element: (
+          <ProtectedRoute allowedRoles={['ADMIN', 'BARTENDER', 'WAITER', 'CASHIER']}>
+            <KdsHistoryPage />
           </ProtectedRoute>
         )
       },

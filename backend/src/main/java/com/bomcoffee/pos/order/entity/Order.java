@@ -26,6 +26,10 @@ public class Order {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Version
+    @Column(nullable = false, columnDefinition = "bigint default 0")
+    private long version;
+
     @JsonIgnoreProperties({"zone", "hibernateLazyInitializer", "handler"})
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "table_id")
@@ -91,10 +95,9 @@ public class Order {
             items = new ArrayList<>();
         }
         BigDecimal itemsTotal = items.stream()
-                .filter(i -> i.getStatus() != OrderItemStatus.CANCELLED)
                 .map(i -> {
                     BigDecimal price = i.getUnitPrice() != null ? i.getUnitPrice() : BigDecimal.ZERO;
-                    int qty = i.getQuantity() != null ? i.getQuantity() : 0;
+                    int qty = i.getQuantity() != null ? i.getBillableQuantity() : 0;
                     return price.multiply(BigDecimal.valueOf(qty));
                 })
                 .reduce(BigDecimal.ZERO, BigDecimal::add);

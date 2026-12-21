@@ -1,13 +1,15 @@
-import React, { useEffect, useState } from 'react'
+import React, { Suspense, useEffect, useState } from 'react'
 import { Outlet, Navigate, Link, useLocation } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from './store'
 import { getValidToken } from '../shared/lib/api'
 import { prefetchCatalog } from '../shared/lib/queries'
+import { useOrderRealtime } from '../shared/lib/useOrderRealtime'
+import { LoadingPage } from '../shared/components/Loading'
 import { 
   LogOut, LayoutGrid, Coffee, Clock, PieChart, CupSoda, 
   CircleDollarSign, FileText, Users, Sun, Moon, Sparkles, Shield,
-  MoreHorizontal, X, Table2
+  MoreHorizontal, X, Table2, PanelLeftClose, PanelLeftOpen
 } from 'lucide-react'
 
 const ROLE_DISPLAY = {
@@ -22,6 +24,7 @@ export function Layout() {
   const logout = useAuthStore(state => state.logout)
   const location = useLocation()
   const queryClient = useQueryClient()
+  const realtimeConnected = useOrderRealtime(Boolean(user))
 
   useEffect(() => {
     if (user) prefetchCatalog(queryClient)
@@ -33,6 +36,11 @@ export function Layout() {
       return document.documentElement.classList.contains('dark') || localStorage.getItem('theme') === 'dark'
     }
     return false
+  })
+  const [sidebarExpanded, setSidebarExpanded] = useState(() => localStorage.getItem('pos-sidebar-expanded') !== 'false')
+  const toggleSidebar = () => setSidebarExpanded(value => {
+    localStorage.setItem('pos-sidebar-expanded', String(!value))
+    return !value
   })
 
   useEffect(() => {
@@ -86,7 +94,7 @@ export function Layout() {
   const isSecondaryActive = secondaryNavItems.some(item => location.pathname.startsWith(item.path))
 
   return (
-    <div className="flex flex-col md:flex-row h-[100dvh] bg-brand-50/70 dark:bg-brand-900 transition-colors selection:bg-accent selection:text-white">
+    <div className="app-shell flex flex-col md:flex-row h-[100dvh] bg-brand-50/70 dark:bg-brand-900 transition-colors selection:bg-accent selection:text-white">
       {/* Mobile Top Header */}
       <header className="md:hidden h-14 bg-white/90 dark:bg-brand-900/90 backdrop-blur-md border-b border-brand-200/60 dark:border-brand-800 flex items-center justify-between px-4 shrink-0 z-40 shadow-sm print-hidden">
         <div className="flex items-center gap-2.5">
@@ -123,16 +131,16 @@ export function Layout() {
       </header>
 
       {/* Sidebar (Desktop) & Bottom Navigation Bar (Mobile) */}
-      <aside className="order-last md:order-first h-[68px] md:h-auto md:w-20 lg:w-64 w-full bg-white/90 dark:bg-brand-900/95 backdrop-blur-xl border-t md:border-t-0 md:border-r border-brand-200/60 dark:border-brand-800/80 flex md:flex-col items-center md:items-stretch justify-between py-1 md:py-5 px-2 md:px-3 transition-all shrink-0 z-50 shadow-lg md:shadow-none print-hidden">
+      <aside data-expanded={sidebarExpanded} className="app-navigation order-last md:order-first h-[68px] md:h-auto bg-white dark:bg-brand-900 border-t md:border-t-0 md:border-r border-brand-200/60 dark:border-brand-800/80 flex md:flex-col items-center md:items-stretch justify-between py-1 md:py-4 px-2 md:px-3 transition-[width] duration-200 shrink-0 z-50 shadow-lg md:shadow-none print-hidden">
         
         {/* Desktop Brand Logo Header */}
-        <div className="hidden md:flex items-center justify-center lg:justify-start lg:px-3 mb-6 shrink-0">
+        <div className={`hidden md:flex items-center justify-center ${sidebarExpanded ? 'lg:justify-start lg:px-2' : 'lg:flex-col lg:justify-center'} mb-4 shrink-0 min-h-11`}>
           <img
             src="/images/logo.png"
             alt="Bom Coffee"
             className="w-11 h-11 rounded-2xl object-cover shadow-lg ring-2 ring-brand-400/20 shrink-0"
           />
-          <div className="ml-3 hidden lg:block">
+          <div className={`ml-3 hidden ${sidebarExpanded ? 'lg:block' : ''}`}>
             <h1 className="font-black text-lg text-brand-900 dark:text-brand-50 tracking-tight leading-snug">
               Bom Coffee
             </h1>
@@ -141,10 +149,15 @@ export function Layout() {
               <span>POS & Quản Lý</span>
             </p>
           </div>
+          <button type="button" onClick={toggleSidebar} aria-label={sidebarExpanded ? 'Thu gọn thanh điều hướng' : 'Mở rộng thanh điều hướng'}
+            title={sidebarExpanded ? 'Thu gọn thanh điều hướng' : 'Mở rộng thanh điều hướng'}
+            className={`hidden lg:flex pos-touch items-center justify-center rounded-lg text-brand-600 dark:text-brand-300 hover:bg-brand-100 dark:hover:bg-brand-800 ${sidebarExpanded ? 'ml-auto' : ''}`}>
+            {sidebarExpanded ? <PanelLeftClose size={20} /> : <PanelLeftOpen size={20} />}
+          </button>
         </div>
 
         {/* Desktop Theme Toggle Shortcut */}
-        <div className="hidden lg:flex items-center justify-between px-3 py-2 mb-4 rounded-xl bg-brand-50 dark:bg-brand-800/40 border border-brand-100 dark:border-brand-800">
+        <div className={`${sidebarExpanded ? 'hidden lg:flex' : 'hidden'} items-center justify-between px-3 py-2 mb-4 rounded-xl bg-brand-50 dark:bg-brand-800/40 border border-brand-100 dark:border-brand-800`}>
           <span className="text-xs font-semibold text-brand-600 dark:text-brand-400 flex items-center gap-1.5">
             {isDark ? <Moon size={14} className="text-amber-400" /> : <Sun size={14} className="text-amber-500" />}
             Giao diện {isDark ? 'Tối' : 'Sáng'}
@@ -161,7 +174,7 @@ export function Layout() {
         {/* Navigation Categories & Links */}
         <nav className="flex-1 flex flex-row md:flex-col gap-1 md:gap-4 px-0 w-full overflow-x-auto hide-scrollbar md:overflow-y-auto custom-scrollbar">
           {/* Desktop Categorized View */}
-          <div className="hidden lg:block space-y-4 w-full">
+          <div className={`${sidebarExpanded ? 'hidden lg:block' : 'hidden'} space-y-4 w-full`}>
             {filteredCategories.map((cat, catIdx) => (
               <div key={catIdx} className="space-y-1">
                 <p className="px-3 text-[10px] font-bold text-brand-400 uppercase tracking-widest mb-1.5">
@@ -177,13 +190,14 @@ export function Layout() {
                       <Link
                         key={item.path}
                         to={item.path}
-                        className={`flex items-center px-3.5 py-2.5 rounded-xl font-medium text-sm transition-all duration-200 group ${
+                        aria-current={isActive ? 'page' : undefined}
+                        className={`flex items-center min-h-11 px-3.5 py-2 rounded-xl font-medium text-sm transition-colors duration-200 group ${
                           isActive 
-                            ? 'bg-gradient-to-r from-brand-600 to-brand-700 text-white shadow-md shadow-brand-600/20 font-bold scale-[1.02]' 
+                            ? 'bg-brand-600 text-white font-bold'
                             : 'text-brand-700 dark:text-brand-300 hover:bg-brand-100/70 dark:hover:bg-brand-800/80 hover:text-brand-900 dark:hover:text-white'
                         }`}
                       >
-                        <item.icon size={19} className={`shrink-0 transition-transform duration-200 ${isActive ? 'scale-110' : 'group-hover:scale-110'}`} />
+                        <item.icon size={19} className="shrink-0" />
                         <span className="ml-3 truncate">{item.label}</span>
                       </Link>
                     )
@@ -194,7 +208,7 @@ export function Layout() {
           </div>
 
           {/* Tablet (md) Portrait Icon-Only View */}
-          <div className="hidden md:flex lg:hidden flex-col gap-2 w-full items-center">
+          <div className={`hidden md:flex ${sidebarExpanded ? 'lg:hidden' : 'lg:flex'} flex-col gap-2 w-full items-center`}>
             {allVisibleNavs.map(item => {
               const isActive = item.path === '/'
                 ? location.pathname === '/'
@@ -204,9 +218,11 @@ export function Layout() {
                   key={item.path}
                   to={item.path}
                   title={item.label}
-                  className={`p-3 rounded-xl transition-all duration-200 flex items-center justify-center ${
+                  aria-label={item.label}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`pos-touch rounded-xl transition-colors duration-200 flex items-center justify-center ${
                     isActive 
-                      ? 'bg-gradient-to-r from-brand-600 to-brand-700 text-white shadow-md shadow-brand-600/20 scale-105' 
+                      ? 'bg-brand-600 text-white'
                       : 'text-brand-600 dark:text-brand-400 hover:bg-brand-100 dark:hover:bg-brand-800'
                   }`}
                 >
@@ -263,7 +279,11 @@ export function Layout() {
 
         {/* User Profile Card & Logout (Desktop Sidebar Footer) */}
         <div className="hidden md:flex flex-col items-stretch pt-4 border-t border-brand-100 dark:border-brand-800 shrink-0">
-          <div className="mb-3 px-3 hidden lg:flex items-center gap-3 p-2.5 rounded-xl bg-brand-50/80 dark:bg-brand-800/50 border border-brand-100 dark:border-brand-800">
+          {!sidebarExpanded && <button type="button" onClick={() => setIsDark(v => !v)} aria-label={isDark ? 'Giao diện sáng' : 'Giao diện tối'}
+            className="hidden lg:flex pos-touch items-center justify-center rounded-lg text-brand-600 dark:text-brand-300 hover:bg-brand-100 dark:hover:bg-brand-800">
+            {isDark ? <Sun size={19} /> : <Moon size={19} />}
+          </button>}
+          <div className={`mb-3 px-3 ${sidebarExpanded ? 'hidden lg:flex' : 'hidden'} items-center gap-3 p-2.5 rounded-xl bg-brand-50/80 dark:bg-brand-800/50 border border-brand-100 dark:border-brand-800`}>
             <div className="w-9 h-9 rounded-xl bg-brand-200 dark:bg-brand-700 text-brand-800 dark:text-brand-100 font-bold flex items-center justify-center text-sm shrink-0 border border-white/50">
               {user.fullName ? user.fullName.charAt(0).toUpperCase() : 'U'}
             </div>
@@ -281,16 +301,18 @@ export function Layout() {
             title="Đăng xuất"
           >
             <LogOut size={19} className="shrink-0 transition-transform group-hover:-translate-x-0.5" />
-            <span className="ml-3 hidden lg:block">Đăng xuất</span>
+            <span className={`ml-3 hidden ${sidebarExpanded ? 'lg:block' : ''}`}>Đăng xuất</span>
           </button>
         </div>
 
       </aside>
 
       {/* Main Content Viewport */}
-      <main className="flex-1 overflow-hidden flex flex-col relative">
-        <div className={`flex-1 ${location.pathname.startsWith('/kds') ? 'p-2 sm:p-3 md:p-4 overflow-hidden flex flex-col min-h-0' : 'p-4 md:p-6 lg:p-8 overflow-y-auto custom-scrollbar'}`}>
-          <Outlet />
+      <main className="flex-1 min-w-0 min-h-0 overflow-hidden flex flex-col relative">
+        <div className={`flex-1 ${location.pathname.startsWith('/kds') ? 'p-2 sm:p-3 md:p-4 overflow-hidden flex flex-col min-h-0' : location.pathname.startsWith('/order/') ? 'p-3 sm:p-4 overflow-hidden flex flex-col min-h-0' : 'p-3 sm:p-4 lg:p-6 overflow-y-auto custom-scrollbar'}`}>
+          <Suspense fallback={<LoadingPage text="Đang mở màn hình..." />}>
+            <Outlet context={{ realtimeConnected }} />
+          </Suspense>
         </div>
       </main>
 

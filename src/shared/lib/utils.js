@@ -96,16 +96,19 @@ export function formatPlayDuration(seconds) {
   return `${s} giây`
 }
 
+export function billableQuantityOf(item) {
+  const total = Number(item.quantity || 0)
+  return Number(item.billableQuantity ?? Math.max(0, total - (item.cancelledQuantity ?? (item.status === 'CANCELLED' ? total : 0))))
+}
+
 export function drinkCountOf(order) {
   return (order?.items || [])
-    .filter(item => item.status !== 'CANCELLED')
-    .reduce((sum, item) => sum + Number(item.quantity || 0), 0)
+    .reduce((sum, item) => sum + billableQuantityOf(item), 0)
 }
 
 export function drinkAmountOf(order) {
   return (order?.items || [])
-    .filter(item => item.status !== 'CANCELLED')
-    .reduce((sum, item) => sum + Number(item.unitPrice || 0) * Number(item.quantity || 0), 0)
+    .reduce((sum, item) => sum + Number(item.unitPrice || 0) * billableQuantityOf(item), 0)
 }
 
 /**
@@ -126,6 +129,8 @@ export function mergeOrderItems(items = []) {
     if (map.has(key)) {
       const cur = map.get(key)
       cur.quantity += qty
+      cur.billableQuantity += billableQuantityOf(item)
+      cur.cancelledQuantity += qty - billableQuantityOf(item)
       cur.ids.push(item.id)
       cur.items.push(item)
     } else {
@@ -135,6 +140,8 @@ export function mergeOrderItems(items = []) {
         ids: item.id != null ? [item.id] : [],
         items: [item],
         quantity: qty,
+        billableQuantity: billableQuantityOf(item),
+        cancelledQuantity: qty - billableQuantityOf(item),
         unitPrice,
         note: item.note || '',
         status,

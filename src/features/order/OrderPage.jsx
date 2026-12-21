@@ -5,6 +5,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useCartStore } from '../../app/store'
 import { Badge } from '../../shared/components/Badge'
 import { Button } from '../../shared/components/Button'
+import { ConfirmModal } from '../../shared/components/ConfirmModal'
 import { LoadingPage } from '../../shared/components/Loading'
 import { Modal } from '../../shared/components/Modal'
 import { billiardApi, kdsApi, orderApi } from '../../shared/lib/api'
@@ -16,6 +17,7 @@ import { ProductList } from './components/ProductList'
 import { OrderCart } from './components/OrderCart'
 import { DrinkOptionModal } from './DrinkOptionModal'
 import { InvoicePrint } from './InvoicePrint'
+import { allocateOldest, availableFor } from '../kds/preparation'
 
 const PAYMENT_METHODS = [
   { value: 'CASH', label: 'Tiền mặt' },
@@ -24,8 +26,8 @@ const PAYMENT_METHODS = [
 
 function itemStatusLabel(status) {
   switch (status) {
-    case 'PENDING': return 'Chờ làm'
-    case 'IN_PROGRESS': return 'Đang làm'
+    case 'PENDING': return 'Đã nhận'
+    case 'IN_PROGRESS': return 'Đã nhận'
     case 'DONE': return 'Đã xong'
     case 'SERVED': return 'Đã phục vụ'
     case 'CANCELLED': return 'Đã hủy'
@@ -46,9 +48,13 @@ export function OrderPage() {
   const [paymentMethod, setPaymentMethod] = useState('CASH')
   const [payTiming, setPayTiming] = useState('AFTER')
   const [selectedProduct, setSelectedProduct] = useState(null)
+  const [confirmNewBilliardSession, setConfirmNewBilliardSession] = useState(false)
+  const [lastStoppedBilliardSessionId, setLastStoppedBilliardSessionId] = useState(null)
   const [isCartOpen, setIsCartOpen] = useState(false)
   const [isDesktopCartVisible, setIsDesktopCartVisible] = useState(true)
   const [cancelItemTarget, setCancelItemTarget] = useState(null)
+  const [quantityTarget, setQuantityTarget] = useState(null)
+  const [editedQuantity, setEditedQuantity] = useState(1)
   const [showCancelOrderModal, setShowCancelOrderModal] = useState(false)
   const [showCartOptions, setShowCartOptions] = useState(false)
 
@@ -77,6 +83,9 @@ export function OrderPage() {
     queryKey: ['order-by-table', numericTableId],
     queryFn: () => orderApi.getByTable(numericTableId),
     enabled: Number.isFinite(numericTableId),
+    refetchInterval: 10000,
+    refetchOnReconnect: 'always',
+    refetchOnWindowFocus: true,
   })
 
   const { data: billiard, refetch: refetchBilliard } = useQuery({
@@ -115,6 +124,8 @@ export function OrderPage() {
           icePercent: item.options?.ice ?? 100,
           sugarPercent: item.options?.sugar ?? 100,
           toppingIds: item.options?.toppingIds || [],
+          size: item.options?.size?.trim() || undefined,
+          temperature: item.options?.temperature || undefined,
         }
       })
       await orderApi.submit({
@@ -149,7 +160,7 @@ export function OrderPage() {
         customerName: customerName.trim() || undefined,
         payments: [{
           method: paymentMethod,
-          amount: orderTotal + (liveBilliard ? billiardAmount : 0)
+          amount: checkoutTotal
         }]
       })
     },
@@ -158,6 +169,8 @@ export function OrderPage() {
       await queryClient.invalidateQueries({ queryKey: ['tables'] })
       await queryClient.invalidateQueries({ queryKey: ['billiard-current', numericTableId] })
       await queryClient.invalidateQueries({ queryKey: ['billiard-sessions'] })
+      await queryClient.invalidateQueries({ queryKey: ['kds-queue'] })
+      await queryClient.invalidateQueries({ queryKey: ['kds-history'] })
       navigate('/')
     },
     onError: (err) => setError(err.message),
@@ -172,6 +185,8 @@ export function OrderPage() {
   const startBilliard = useMutation({
     mutationFn: () => billiardApi.start(numericTableId),
     onSuccess: async () => {
+      setLastStoppedBilliardSessionId(null)
+      setConfirmNewBilliardSession(false)
       setError('')
       await refreshTableOrder()
     },
@@ -180,8 +195,12 @@ export function OrderPage() {
 
   const stopBilliard = useMutation({
     mutationFn: (sessionId) => billiardApi.stop(numericTableId, sessionId),
-    onSuccess: async () => {
+    onSuccess: async saved => {
       setError('')
+      setLastStoppedBilliardSessionId(saved.id)
+      // The current endpoint is authoritative. A stale order snapshot must not revive a stopped timer.
+      await queryClient.cancelQueries({ queryKey: ['billiard-current', numericTableId] })
+      queryClient.setQueryData(['billiard-current', numericTableId], null)
       await refreshTableOrder()
     },
     onError: async (err) => {
@@ -191,33 +210,41 @@ export function OrderPage() {
   })
 
   const updateItemStatus = useMutation({
-    mutationFn: ({ item, status = 'DONE' }) => kdsApi.updateStatus(item.id, status),
+    mutationFn: ({ item }) => kdsApi.prepare('SERVE', allocateOldest([item], 'SERVE', availableFor(item, 'SERVE'))),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['order-by-table', numericTableId] })
       await queryClient.invalidateQueries({ queryKey: ['kds-queue'] })
     },
     onError: (err) => setError(err.message),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['order-by-table', numericTableId] }),
   })
 
   const updateAllItemsStatus = useMutation({
-    mutationFn: ({ items, status = 'DONE' }) =>
-      kdsApi.updateStatuses(items.map(item => item.id), status),
+    mutationFn: ({ items }) => kdsApi.prepare('SERVE', allocateOldest(items, 'SERVE', items.reduce((n, i) => n + availableFor(i, 'SERVE'), 0))),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['order-by-table', numericTableId] })
       await queryClient.invalidateQueries({ queryKey: ['kds-queue'] })
     },
     onError: (err) => setError(err.message),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['order-by-table', numericTableId] }),
   })
 
   const cancelOrderItem = useMutation({
-    mutationFn: (itemId) => orderApi.cancelItem(order.id, itemId),
+    mutationFn: item => orderApi.cancelItem(order.id, item.id, item.version),
     onSuccess: async () => {
       setCancelItemTarget(null)
       setError('')
       await queryClient.invalidateQueries({ queryKey: ['order-by-table', numericTableId] })
       await queryClient.invalidateQueries({ queryKey: ['kds-queue'] })
     },
-    onError: (err) => setError(err.message),
+    onError: (err) => { setError(err.message); setCancelItemTarget(null); queryClient.invalidateQueries({ queryKey: ['order-by-table', numericTableId] }) },
+  })
+
+  const editQuantity = useMutation({
+    mutationFn: () => orderApi.updateQuantity(order.id, quantityTarget.id, editedQuantity, quantityTarget.version),
+    onSuccess: () => { setQuantityTarget(null); setError('') },
+    onError: err => setError(err.message),
+    onSettled: () => Promise.all(['order-by-table', 'kds-queue'].map(key => queryClient.invalidateQueries({ queryKey: [key] }))),
   })
 
   const cancelWholeOrder = useMutation({
@@ -251,25 +278,17 @@ export function OrderPage() {
     }),
     [order]
   )
-  const playingFromOrder = useMemo(
-    () => (order?.billiardSessions || []).find(s => s.status === 'PLAYING'),
-    [order]
-  )
-  const liveBilliard = billiard?.sessionId || billiard?.startTime
-    ? billiard
-    : playingFromOrder
-      ? {
-        sessionId: playingFromOrder.id,
-        startTime: playingFromOrder.startTime,
-        currentAmount: playingFromOrder.totalAmount || 0,
-        status: 'PLAYING',
-      }
-      : null
+  const liveBilliard = billiard?.status === 'PLAYING' && billiard?.sessionId ? billiard : null
   const playingElapsed = liveElapsedSeconds(liveBilliard?.startTime, now, liveBilliard?.elapsedSeconds)
   const itemsTotalAmount = cart.reduce((sum, item) => sum + (Number(item.unitPrice ?? item.product.basePrice) * item.quantity), 0)
-  const orderTotal = Number(order?.finalAmount || order?.totalAmount || 0)
+  const orderTotal = Number(order?.finalAmount ?? order?.totalAmount ?? 0)
   const billiardAmount = Number(liveBilliard?.currentAmount || 0)
   const totalAmount = itemsTotalAmount + orderTotal + (liveBilliard ? billiardAmount : 0)
+  const checkoutCancellation = (order?.items || []).reduce((summary, item) => {
+    const quantity = availableFor(item, 'SERVE')
+    return { quantity: summary.quantity + quantity, amount: summary.amount + quantity * Number(item.unitPrice || 0) }
+  }, { quantity: 0, amount: 0 })
+  const checkoutTotal = Math.max(0, orderTotal + (liveBilliard ? billiardAmount : 0) - checkoutCancellation.amount)
 
   if (tableLoading) {
     return <LoadingPage text="Đang tải dữ liệu bàn..." />
@@ -277,7 +296,7 @@ export function OrderPage() {
 
   return (
     <>
-      <div className="h-[calc(100dvh-4rem)] md:h-[calc(100dvh-5rem)] flex overflow-hidden relative print-hidden">
+      <div className="h-full min-h-0 flex overflow-hidden relative print-hidden">
         <div className="flex-1 flex flex-col h-full overflow-hidden w-full">
           {/* Top Title Bar */}
           <OrderHeader
@@ -296,7 +315,6 @@ export function OrderPage() {
             searchQuery={searchQuery}
             setSearchQuery={setSearchQuery}
             filteredProducts={filteredProducts}
-            isDesktopCartVisible={isDesktopCartVisible}
             setSelectedProduct={setSelectedProduct}
           />
 
@@ -334,6 +352,8 @@ export function OrderPage() {
           liveBilliard={liveBilliard}
           startBilliard={startBilliard}
           stopBilliard={stopBilliard}
+          onRequestStartBilliard={() => setConfirmNewBilliardSession(true)}
+          lastStoppedBilliardSessionId={lastStoppedBilliardSessionId}
           playingElapsed={playingElapsed}
           now={now}
           activeOrderItems={activeOrderItems}
@@ -341,6 +361,7 @@ export function OrderPage() {
           updateAllItemsStatus={updateAllItemsStatus}
           cancelOrderItem={cancelOrderItem}
           setCancelItemTarget={setCancelItemTarget}
+          onEditQuantity={item => { setQuantityTarget(item); setEditedQuantity(item.quantity) }}
           updateItemStatus={updateItemStatus}
           itemStatusLabel={itemStatusLabel}
           removeItem={removeItem}
@@ -354,6 +375,8 @@ export function OrderPage() {
           PAYMENT_METHODS={PAYMENT_METHODS}
           sendOrder={sendOrder}
           checkout={checkout}
+          checkoutCancellation={checkoutCancellation}
+          checkoutTotal={checkoutTotal}
           numericTableId={numericTableId}
         />
 
@@ -370,6 +393,26 @@ export function OrderPage() {
         )}
       </div>
 
+      <ConfirmModal isOpen={confirmNewBilliardSession} title="Bắt đầu phiên Bi-a mới?"
+        message="Phiên trước đã chốt tiền. Xác nhận nếu khách tiếp tục chơi và cần mở phiên tính giờ mới."
+        confirmText="Bắt đầu phiên mới" isLoading={startBilliard.isPending}
+        onClose={() => { if (!startBilliard.isPending) setConfirmNewBilliardSession(false) }}
+        onConfirm={() => { if (!startBilliard.isPending) startBilliard.mutate() }} />
+
+      <Modal isOpen={!!quantityTarget} title="Sửa số lượng món đang chờ" onClose={() => !editQuantity.isPending && setQuantityTarget(null)}>
+        <div className="space-y-4">
+          <p>{quantityTarget?.product?.name} · Đơn #{order?.id}</p>
+          <label className="flex items-center justify-between">Số lượng
+            <input type="number" min="1" step="1" value={editedQuantity} aria-label="Số lượng mới"
+              onChange={e => setEditedQuantity(e.target.value === '' ? '' : Number(e.target.value))}
+              className="w-24 min-h-11 border rounded-lg px-3 bg-transparent" />
+          </label>
+          <p className="text-sm text-brand-500">Nếu cần đổi công thức hoặc món đã được pha chế nhận, hãy báo pha chế và dùng Hủy món rồi gọi lại.</p>
+          <Button disabled={editQuantity.isPending || !Number.isInteger(editedQuantity) || editedQuantity < 1}
+            onClick={() => editQuantity.mutate()} className="w-full min-h-11">Lưu số lượng</Button>
+        </div>
+      </Modal>
+
       <Modal
         isOpen={!!cancelItemTarget}
         onClose={() => setCancelItemTarget(null)}
@@ -383,7 +426,7 @@ export function OrderPage() {
             <Button
               className="bg-red-600 hover:bg-red-700 text-white border-red-600"
               disabled={cancelOrderItem.isPending}
-              onClick={() => cancelOrderItem.mutate(cancelItemTarget.id)}
+              onClick={() => cancelOrderItem.mutate(cancelItemTarget)}
             >
               {cancelOrderItem.isPending ? 'Đang hủy...' : 'Xác nhận hủy món'}
             </Button>
@@ -393,7 +436,9 @@ export function OrderPage() {
         {cancelItemTarget && (
           <p className="text-sm text-brand-700 dark:text-brand-200">
             Hủy <span className="font-bold">{cancelItemTarget.quantity}x {cancelItemTarget.product?.name}</span>.
-            Món sẽ biến mất khỏi KDS, tiền sẽ được trừ khỏi hóa đơn. Khách có thể order món khác ngay sau đó.
+            {cancelItemTarget.startedQuantity > 0 || cancelItemTarget.status !== 'PENDING'
+              ? ' CẢNH BÁO: Món đang pha, đã xong hoặc đã phục vụ. Cần báo pha chế trước khi hủy.' : ''}
+            {' '}Món sẽ chuyển sang Đã hủy trên KDS, tiền sẽ được trừ khỏi hóa đơn. Khách có thể order món khác ngay sau đó.
           </p>
         )}
       </Modal>

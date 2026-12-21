@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react'
-import { formatCurrency, formatTimeOnly, formatPlayDuration, mergeOrderItems } from '../../shared/lib/utils'
+import { billableQuantityOf, formatCurrency, formatTimeOnly, formatPlayDuration, mergeOrderItems } from '../../shared/lib/utils'
 import { buildDrinkNote } from '../../shared/lib/drinkOptions'
 
 export function InvoicePrint({ 
@@ -18,7 +18,7 @@ export function InvoicePrint({
 
   const allItems = useMemo(() => {
     const fromOrder = mergeOrderItems(
-      (orderItems || []).filter(item => item.status !== 'CANCELLED')
+      (orderItems || []).filter(item => billableQuantityOf(item) > 0).map(item => ({ ...item, quantity: billableQuantityOf(item), billableQuantity: billableQuantityOf(item), cancelledQuantity: 0 }))
     ).map(item => ({
       id: item.key,
       name: item.product?.name,
@@ -38,6 +38,8 @@ export function InvoicePrint({
           hasDrinkOptions: item.product.hasDrinkOptions !== false,
           ice: item.options?.ice ?? 100,
           sugar: item.options?.sugar ?? 100,
+          size: item.options?.size,
+          temperature: item.options?.temperature,
           toppings: item.toppings || [],
           extraNote: item.options?.extraNote,
         }),

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { billiardApi } from '../../shared/lib/api'
@@ -15,6 +15,19 @@ export function BilliardPage() {
   const [now, setNow] = useState(new Date())
   const [error, setError] = useState('')
   const [confirmTableId, setConfirmTableId] = useState(null)
+  const pendingRef = useRef(new Map())
+  const [pendingActions, setPendingActions] = useState(() => new Map())
+
+  const runForTable = (tableId, action, mutation, variables) => {
+    if (tableId == null || pendingRef.current.has(tableId)) return
+    pendingRef.current.set(tableId, action)
+    setPendingActions(new Map(pendingRef.current))
+    mutation.mutate(variables)
+  }
+  const releaseTable = tableId => {
+    pendingRef.current.delete(tableId)
+    setPendingActions(new Map(pendingRef.current))
+  }
 
   const { data: tables = [], isLoading } = useQuery(tablesQuery)
 
@@ -50,12 +63,17 @@ export function BilliardPage() {
       await queryClient.invalidateQueries({ queryKey: ['billiard-sessions'] })
       await queryClient.invalidateQueries({ queryKey: ['tables'] })
     },
-    onError: (err) => setError(err.message),
+    onError: async (err) => {
+      setError(err.message)
+      await queryClient.invalidateQueries({ queryKey: ['billiard-sessions'] })
+      await queryClient.invalidateQueries({ queryKey: ['tables'] })
+    },
+    onSettled: (_data, _error, tableId) => releaseTable(tableId),
   })
 
   const stopSession = useMutation({
     mutationFn: ({ tableId, sessionId }) => billiardApi.stop(tableId, sessionId),
-    onSuccess: async (saved) => {
+    onSuccess: async (saved, { tableId }) => {
       setError('')
       await queryClient.invalidateQueries({ queryKey: ['billiard-sessions'] })
       await queryClient.invalidateQueries({ queryKey: ['tables'] })
@@ -64,13 +82,14 @@ export function BilliardPage() {
         `Đã chốt ${formatTimeOnly(saved.startTime)} → ${formatTimeOnly(saved.endTime)} (${playTime}). Tổng tiền: ${formatCurrency(saved.totalAmount)}`,
         { duration: 5000, icon: '🎱' }
       )
-      setConfirmTableId(null)
+      setConfirmTableId(current => current === tableId ? null : current)
     },
     onError: async (err) => {
       setError(err.message)
       await queryClient.invalidateQueries({ queryKey: ['billiard-sessions'] })
       await queryClient.invalidateQueries({ queryKey: ['tables'] })
     },
+    onSettled: (_data, _error, { tableId }) => releaseTable(tableId),
   })
 
   const sessionOf = (tableId) => sessions.find(s => s.tableId === tableId)?.session
@@ -93,13 +112,14 @@ export function BilliardPage() {
         </Button>
       </div>
 
-      {error && <p className="text-red-600 text-sm">{error}</p>}
+      {error && <p role="alert" className="text-red-600 text-sm">{error}</p>}
       {isLoading && <p className="text-brand-500 text-sm">Đang tải bàn bi-a...</p>}
 
       {/* Billiard Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
         {billiardTables.map(table => {
           const activeSession = sessionOf(table.id)
+          const pendingAction = pendingActions.get(table.id)
           const startTime = activeSession?.startTime
           const endTime = activeSession ? now : null
           const elapsedSeconds = activeSession
@@ -110,6 +130,9 @@ export function BilliardPage() {
           return (
             <div
               key={table.id}
+              role="region"
+              aria-label={table.name}
+              aria-busy={Boolean(pendingAction)}
               className={`rounded-2xl border bg-white dark:bg-brand-900/60 transition-all overflow-hidden flex flex-col justify-between shadow-sm ${
                 activeSession
                   ? 'border-brand-500/80 ring-1 ring-brand-500/20 shadow-md'
@@ -178,11 +201,11 @@ export function BilliardPage() {
                 <div className="pt-2">
                   {!activeSession ? (
                     <Button
-                      onClick={() => startSession.mutate(table.id)}
-                      disabled={startSession.isPending}
+                      onClick={() => runForTable(table.id, 'start', startSession, table.id)}
+                      disabled={Boolean(pendingAction)}
                       className="w-full h-11 gap-2 bg-brand-700 hover:bg-brand-800 text-white font-semibold rounded-xl text-xs"
                     >
-                      <Play size={16} /> Bắt đầu tính giờ
+                      <Play size={16} /> {pendingAction ? 'Đang bắt đầu…' : 'Bắt đầu tính giờ'}
                     </Button>
                   ) : (
                     <div className="grid grid-cols-2 gap-2">
@@ -197,10 +220,10 @@ export function BilliardPage() {
 
                       <Button
                         onClick={() => setConfirmTableId(table.id)}
-                        disabled={stopSession.isPending}
+                        disabled={Boolean(pendingAction)}
                         className="h-11 gap-1.5 text-xs font-semibold rounded-xl bg-red-600 hover:bg-red-700 text-white shadow-sm"
                       >
-                        <Square size={14} /> Kết thúc
+                        <Square size={14} /> {pendingAction === 'stop' ? 'Đang kết thúc…' : pendingAction ? 'Đang cập nhật…' : 'Kết thúc'}
                       </Button>
                     </div>
                   )}
@@ -213,8 +236,9 @@ export function BilliardPage() {
 
       <ConfirmModal
         isOpen={!!confirmTableId}
-        onClose={() => setConfirmTableId(null)}
-        onConfirm={() => stopSession.mutate({
+        isLoading={pendingActions.has(confirmTableId)}
+        onClose={() => { if (!pendingRef.current.has(confirmTableId)) setConfirmTableId(null) }}
+        onConfirm={() => runForTable(confirmTableId, 'stop', stopSession, {
           tableId: confirmTableId,
           sessionId: sessionOf(confirmTableId)?.sessionId,
         })}

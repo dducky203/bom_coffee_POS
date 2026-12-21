@@ -2,8 +2,8 @@ import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { tablesQuery } from '../../shared/lib/queries'
-import { Coffee, ShoppingBag } from 'lucide-react'
-import { LoadingPage } from '../../shared/components/Loading'
+import { Coffee, ShoppingBag, Search } from 'lucide-react'
+import { Skeleton } from '../../shared/components/Loading'
 
 const TAKEAWAY_NAME = 'Mang về'
 
@@ -13,8 +13,11 @@ function isTakeawayTable(table) {
 
 export function TableMapPage() {
   const [filter, setFilter] = useState('ALL')
+  const [statusFilter, setStatusFilter] = useState('ALL')
+  const [zoneFilter, setZoneFilter] = useState('ALL')
+  const [search, setSearch] = useState('')
   const navigate = useNavigate()
-  const { data: tables = [], isLoading, error } = useQuery(tablesQuery)
+  const { data: tables = [], isLoading, error, refetch } = useQuery(tablesQuery)
 
   const takeawayTable = useMemo(
     () => tables.find(isTakeawayTable),
@@ -25,6 +28,8 @@ export function TableMapPage() {
     () => tables.filter(t => !isTakeawayTable(t)),
     [tables]
   )
+  const zones = useMemo(() => [...new Map(floorTables.filter(table => table.zone?.id != null)
+    .map(table => [table.zone.id, table.zone])).values()], [floorTables])
 
   const stats = useMemo(() => {
     const total = floorTables.length
@@ -33,10 +38,15 @@ export function TableMapPage() {
   }, [floorTables])
 
   const visible = useMemo(() => {
-    return floorTables.filter(t => filter === 'ALL' || t.type === filter)
-  }, [floorTables, filter])
+    return floorTables.filter(t => (filter === 'ALL' || t.type === filter) &&
+      (statusFilter === 'ALL' || t.status === statusFilter) &&
+      (zoneFilter === 'ALL' || String(t.zone?.id) === zoneFilter) &&
+      t.name?.toLocaleLowerCase('vi').includes(search.trim().toLocaleLowerCase('vi')))
+  }, [floorTables, filter, statusFilter, zoneFilter, search])
 
-  const showTakeaway = (filter === 'ALL' || filter === 'DRINK') && takeawayTable
+  const showTakeaway = (filter === 'ALL' || filter === 'DRINK') && zoneFilter === 'ALL' && takeawayTable &&
+    (statusFilter === 'ALL' || takeawayTable.status === statusFilter) &&
+    takeawayTable.name.toLocaleLowerCase('vi').includes(search.trim().toLocaleLowerCase('vi'))
 
   return (
     <div className="space-y-5">
@@ -51,9 +61,10 @@ export function TableMapPage() {
           <p className="text-sm text-brand-500 dark:text-brand-400 mt-0.5">Quản lý trạng thái bàn và order</p>
         </div>
 
-        <div className="flex bg-white dark:bg-brand-800 p-1 rounded-xl border border-brand-200 dark:border-brand-700 shadow-sm">
+        <div className="flex max-w-full overflow-x-auto bg-white dark:bg-brand-800 p-1 rounded-xl border border-brand-200 dark:border-brand-700 shadow-sm">
           <button
-            className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+            aria-pressed={filter === 'ALL'}
+            className={`min-h-11 px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
               filter === 'ALL'
                 ? 'bg-brand-700 text-white shadow-sm'
                 : 'text-brand-600 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-brand-700'
@@ -63,7 +74,8 @@ export function TableMapPage() {
             Tất cả
           </button>
           <button
-            className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
+            aria-pressed={filter === 'DRINK'}
+            className={`min-h-11 px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap ${
               filter === 'DRINK'
                 ? 'bg-brand-700 text-white shadow-sm'
                 : 'text-brand-600 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-brand-700'
@@ -73,7 +85,8 @@ export function TableMapPage() {
             <Coffee size={14} /> Bàn nước
           </button>
           <button
-            className={`px-4 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
+            aria-pressed={filter === 'BILLIARD'}
+            className={`min-h-11 px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap ${
               filter === 'BILLIARD'
                 ? 'bg-brand-700 text-white shadow-sm'
                 : 'text-brand-600 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-brand-700'
@@ -86,15 +99,31 @@ export function TableMapPage() {
         </div>
       </div>
 
-      {isLoading && <LoadingPage text="Đang tải sơ đồ bàn..." />}
-      {error && <p className="text-red-600 text-sm">{error.message}</p>}
+      <div className="flex flex-col sm:flex-row gap-2">
+        <label className="relative flex-1 min-w-0">
+          <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-brand-500" />
+          <input type="search" value={search} onChange={event => setSearch(event.target.value)}
+            placeholder="Tìm bàn…" aria-label="Tìm bàn" className="w-full min-h-11 rounded-xl border border-brand-200 dark:border-brand-700 bg-white dark:bg-brand-800 pl-10 pr-3 text-sm" />
+        </label>
+        <select aria-label="Lọc trạng thái bàn" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}
+          className="min-h-11 min-w-40 rounded-xl border border-brand-200 dark:border-brand-700 bg-white dark:bg-brand-800 px-3 text-sm">
+          <option value="ALL">Mọi trạng thái</option><option value="EMPTY">Trống</option><option value="SERVING">Đang phục vụ</option><option value="RESERVED">Đặt trước</option>
+        </select>
+        {zones.length > 0 && <select aria-label="Lọc khu vực" value={zoneFilter} onChange={event => setZoneFilter(event.target.value)}
+          className="min-h-11 min-w-40 rounded-xl border border-brand-200 dark:border-brand-700 bg-white dark:bg-brand-800 px-3 text-sm">
+          <option value="ALL">Mọi khu vực</option>
+          {zones.map(zone => <option key={zone.id} value={zone.id}>{zone.name}</option>)}
+        </select>}
+      </div>
+      {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 dark:bg-red-950 p-3 text-red-800 dark:text-red-200 text-sm">Không tải được sơ đồ bàn. <button type="button" onClick={() => refetch()} className="underline font-bold min-h-11 px-2">Thử lại</button></div>}
+      {isLoading && <div role="status" aria-label="Đang tải sơ đồ bàn" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,10rem),1fr))] gap-3">{Array.from({ length: 8 }, (_, index) => <Skeleton key={index} className="h-32" />)}</div>}
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,10rem),1fr))] gap-3 sm:gap-4">
         {showTakeaway && (
           <button
             type="button"
             onClick={() => navigate(`/order/${takeawayTable.id}`)}
-            className={`flex flex-col h-32 rounded-xl p-4 transition-all duration-200 text-left border shadow-sm hover:shadow-md active:scale-[0.98] ${
+            className={`flex flex-col min-h-32 rounded-xl p-4 transition-colors duration-200 text-left border shadow-sm hover:shadow-md touch-manipulation ${
               takeawayTable.status === 'SERVING'
                 ? 'bg-emerald-600 border-emerald-700 text-white hover:bg-emerald-700'
                 : 'bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-emerald-950/40 dark:to-teal-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-950 dark:text-emerald-50 hover:from-emerald-100 hover:to-teal-100'
@@ -142,7 +171,7 @@ export function TableMapPage() {
             <button
               key={table.id}
               onClick={() => navigate(`/order/${table.id}`)}
-              className={`flex flex-col h-32 rounded-xl p-4 transition-all duration-200 text-left border shadow-sm hover:shadow-md active:scale-[0.98] ${
+              className={`flex flex-col min-h-32 rounded-xl p-4 transition-colors duration-200 text-left border shadow-sm hover:shadow-md touch-manipulation ${
                 isServing
                   ? 'bg-brand-600 border-brand-700 text-white hover:bg-brand-700'
                   : isReserved
@@ -151,8 +180,9 @@ export function TableMapPage() {
               }`}
             >
               <div className="flex justify-between items-start w-full mb-auto">
-                <span className="font-bold text-base sm:text-lg tracking-tight">
-                  {table.name}
+                <span className="min-w-0">
+                  <span className="block font-bold text-base sm:text-lg tracking-tight break-words">{table.name}</span>
+                  {table.zone?.name && <span className={`block text-xs mt-0.5 ${isServing || isReserved ? 'text-white/80' : 'text-brand-500 dark:text-brand-300'}`}>{table.zone.name}</span>}
                 </span>
                 <span className={isServing ? 'text-white/80' : 'text-brand-400'}>
                   {isBilliard ? (
@@ -169,12 +199,12 @@ export function TableMapPage() {
                     ? 'bg-black/20 text-white'
                     : 'bg-brand-100/70 dark:bg-brand-700 text-brand-600 dark:text-brand-300'
                 }`}>
-                  {table.capacity} chỗ
+                  {table.capacity != null ? `${table.capacity} chỗ` : (isBilliard ? 'Bi-a' : 'Bàn nước')}
                 </span>
                 <span className={`text-xs font-semibold ${
                   isServing ? 'text-white font-bold' : 'text-brand-500 dark:text-brand-400'
                 }`}>
-                  {isServing ? 'Đang phục vụ' : isReserved ? 'Đặt trước' : 'Trống'}
+                  {isServing ? 'Đang phục vụ' : isReserved ? 'Đặt trước' : table.status === 'EMPTY' ? 'Trống' : table.status}
                 </span>
               </div>
             </button>
@@ -184,7 +214,7 @@ export function TableMapPage() {
 
       {!showTakeaway && visible.length === 0 && !isLoading && (
         <div className="p-10 text-center bg-white dark:bg-brand-800/40 rounded-xl border border-brand-200 dark:border-brand-700">
-          <p className="text-brand-400 text-sm">Chưa có bàn trong danh mục này</p>
+          <p className="text-brand-500 text-sm">Không có bàn phù hợp bộ lọc.</p>
         </div>
       )}
     </div>

@@ -128,7 +128,7 @@ export function HistoryPage() {
     setSize(10)
   }
 
-  const inputClass = 'w-full h-10 px-2 sm:px-3 border border-brand-200 dark:border-brand-700 rounded-lg text-xs sm:text-sm bg-white dark:bg-brand-800 text-brand-900 dark:text-brand-50 outline-none focus:border-brand-500 min-w-0 truncate'
+  const inputClass = 'w-full min-h-11 px-2 sm:px-3 border border-brand-200 dark:border-brand-700 rounded-lg text-xs sm:text-sm bg-white dark:bg-brand-800 text-brand-900 dark:text-brand-50 outline-none focus:border-brand-500 min-w-0 truncate'
 
   return (
     <div className="space-y-6 pb-24 sm:pb-6">
@@ -261,7 +261,7 @@ export function HistoryPage() {
         <div className="flex items-center gap-2">
           <span>Mỗi trang</span>
           <select
-            className="h-9 px-2 border border-brand-200 rounded-lg bg-white"
+            className="min-h-11 px-2 border border-brand-200 dark:border-brand-700 rounded-lg bg-white dark:bg-brand-800"
             value={size}
             onChange={(e) => { setSize(Number(e.target.value)); setPage(0) }}
           >
@@ -282,8 +282,8 @@ export function HistoryPage() {
       ) : (
         <Card>
           <CardContent className="p-0">
-            <div className="overflow-x-auto">
-              <table className="w-full">
+            <div className="max-h-[65dvh] overflow-auto custom-scrollbar">
+              <table className="w-full min-w-[1000px]">
                 <thead className="bg-brand-50 border-b border-brand-200">
                   <tr>
                     <th className="px-4 py-3 text-left text-xs font-semibold text-brand-700 uppercase">Mã đơn</th>
@@ -371,8 +371,8 @@ export function HistoryPage() {
                 <button
                   type="button"
                   onClick={() => setPage(p)}
-                  className={`h-9 min-w-9 px-2 rounded-lg text-sm border ${
-                    p === page ? 'bg-brand-600 text-white border-brand-600' : 'bg-white border-brand-200 text-brand-700'
+                  className={`min-h-11 min-w-11 px-2 rounded-lg text-sm border ${
+                    p === page ? 'bg-brand-600 text-white border-brand-600' : 'bg-white dark:bg-brand-800 border-brand-200 dark:border-brand-700 text-brand-700 dark:text-brand-200'
                   }`}
                 >
                   {p + 1}

@@ -110,7 +110,8 @@ public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecific
             @Param("to") LocalDateTime to);
 
     @Query("""
-            SELECT COALESCE(SUM(i.unitPrice * i.quantity), 0)
+            SELECT COALESCE(SUM(i.unitPrice * (i.quantity - COALESCE(i.cancelledQuantity,
+                CASE WHEN i.status = 'CANCELLED' THEN i.quantity ELSE 0 END))), 0)
             FROM OrderItem i
             JOIN i.order o
             WHERE o.status IN ('COMPLETED', 'PAID')

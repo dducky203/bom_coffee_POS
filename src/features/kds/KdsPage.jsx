@@ -1,656 +1,164 @@
-import React, { useMemo, useState, useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ConfirmModal } from '../../shared/components/ConfirmModal'
+import { Link, useOutletContext } from 'react-router-dom'
+import { Coffee, Maximize2, Volume2, VolumeX, RefreshCw, SlidersHorizontal, History } from 'lucide-react'
+import toast from 'react-hot-toast'
 import { kdsApi } from '../../shared/lib/api'
 import { audioService } from '../../shared/lib/audioService'
-import { buildOrderAnnounceText } from '../../shared/lib/orderAnnounce'
-import { useAuthStore } from '../../app/store'
-import { Card, CardContent } from '../../shared/components/Card'
-import { Badge } from '../../shared/components/Badge'
 import { Button } from '../../shared/components/Button'
-import { 
-  Clock, 
-  CheckCircle2, 
-  PlayCircle, 
-  Volume2, 
-  VolumeX, 
-  Maximize2, 
-  Minimize2, 
-  Eye, 
-  EyeOff, 
-  AlertCircle,
-  Coffee,
-  Sparkles,
-  Ban
-} from 'lucide-react'
-import { format } from 'date-fns'
-import { vi } from 'date-fns/locale'
-
-const DONE_PAGE_SIZE = 8
-
-// cancelTarget: { items, tableName, message } | null
-
-function tableNameOf(item) {
-  return item.order?.table?.name || `Đơn #${item.order?.id || item.id}`
-}
-
-function groupItems(items, status) {
-  const groups = items.reduce((acc, item) => {
-    const key = status === 'DONE'
-      ? `order-${item.order?.id || item.id}`
-      : (item.order?.table?.id ? `table-${item.order?.table?.id}` : `order-${item.order?.id || item.id}`)
-
-    const itemTime = new Date(status === 'DONE' ? (item.updatedAt || item.createdAt) : item.createdAt).getTime()
-
-    if (!acc[key]) acc[key] = {
-      items: [],
-      time: itemTime,
-      tableName: tableNameOf(item),
-      customerName: item.order?.customerName || '',
-    }
-    acc[key].items.push(item)
-
-    acc[key].time = status === 'DONE'
-      ? Math.max(acc[key].time, itemTime)
-      : Math.min(acc[key].time, itemTime)
-    return acc
-  }, {})
-
-  return Object.values(groups).sort((a, b) => status === 'DONE' ? b.time - a.time : a.time - b.time)
-}
+import { Skeleton } from '../../shared/components/Loading'
+import { ConfirmModal } from '../../shared/components/ConfirmModal'
+import { PreparationCard } from './PreparationCard'
+import { groupPreparation, quantities, recipeKey, tableNameOf, workingItems } from './preparation'
 
 export function KdsPage() {
   const queryClient = useQueryClient()
-  const user = useAuthStore(state => state.user)
-  const isAdmin = user?.role === 'ADMIN'
-  const [showAll, setShowAll] = useState(false)
-  const [doneLimit, setDoneLimit] = useState(DONE_PAGE_SIZE)
-  const [activeTab, setActiveTab] = useState('ALL') // 'ALL' | 'PENDING' | 'IN_PROGRESS' | 'DONE'
-  const [hideDoneColumn, setHideDoneColumn] = useState(false)
-  const [isFullscreen, setIsFullscreen] = useState(false)
-  const [now, setNow] = useState(Date.now())
-  const [cancelTarget, setCancelTarget] = useState(null) // { items, message }
-
-  // Ticking clock for accurate wait time calculation every 20s
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 20000)
-    return () => clearInterval(timer)
-  }, [])
-
-  // Fullscreen support
-  const toggleFullscreen = () => {
-    if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => {})
-    } else {
-      document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => {})
-    }
-  }
-
-  useEffect(() => {
-    const handleFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement))
-    document.addEventListener('fullscreenchange', handleFsChange)
-    return () => document.removeEventListener('fullscreenchange', handleFsChange)
-  }, [])
-
-  // Sound alert state with localStorage persistence via audioService
-  const [soundEnabled, setSoundEnabled] = useState(() => audioService.getSoundEnabled())
-
-  const toggleSound = () => {
-    const next = !soundEnabled
-    audioService.unlock()
-    setSoundEnabled(next)
-    audioService.setSoundEnabled(next)
-    if (next) {
-      if (pending.length === 0) {
-        audioService.speakText('Đã bật âm thanh pha chế')
-      }
-    } else {
-      audioService.stop()
-    }
-  }
-
-  const loadAll = isAdmin && showAll
-
-  // Refetch queue every 60 seconds
-  const { data: queue = [], isLoading, error } = useQuery({
-    queryKey: ['kds-queue', loadAll],
-    queryFn: () => kdsApi.queue(loadAll),
-    refetchInterval: 60_000,
+  const { realtimeConnected = false } = useOutletContext() || {}
+  const [mode, setMode] = useState('dish')
+  const [search, setSearch] = useState('')
+  const [showSettings, setShowSettings] = useState(false)
+  const [limit, setLimit] = useState(24)
+  const [warningMinutes, setWarningMinutes] = useState(() => {
+    const value = Number(localStorage.getItem('kds-warning-minutes'))
+    return value >= 1 && value <= 120 ? value : 10
   })
-
-  const pending = useMemo(() => queue.filter(i => i.status === 'PENDING'), [queue])
-  const inProgress = useMemo(() => queue.filter(i => i.status === 'IN_PROGRESS'), [queue])
-  const done = useMemo(() => queue.filter(i => i.status === 'DONE'), [queue])
-  const pendingGroups = useMemo(() => groupItems(pending, 'PENDING'), [pending])
-  const pendingItemCount = useMemo(
-    () => pending.reduce((sum, item) => sum + (item.quantity || 1), 0),
-    [pending]
-  )
-  const pendingRef = useRef(pending)
-  pendingRef.current = pending
-
-  const updateGroupStatus = useMutation({
-    mutationFn: ({ itemsToUpdate, status }) =>
-      kdsApi.updateStatuses(itemsToUpdate.map(item => item.id), status),
-    onSuccess: (_data, { itemsToUpdate, status }) => {
-      queryClient.invalidateQueries({ queryKey: ['kds-queue'] })
-      queryClient.invalidateQueries({ queryKey: ['tables'] })
-      queryClient.invalidateQueries({ queryKey: ['order-by-table'] })
-      if (status === 'CANCELLED') {
-        audioService.stop()
-        return
+  const [sound, setSound] = useState(() => audioService.getSoundEnabled())
+  const [now, setNow] = useState(Date.now())
+  const [online, setOnline] = useState(navigator.onLine)
+  const [cancel, setCancel] = useState(null)
+  const previous = useRef(null)
+  const actionLock = useRef(false)
+  const { data: queue = [], isLoading, isFetching, error, refetch, dataUpdatedAt } = useQuery({
+    queryKey: ['kds-queue'], queryFn: () => kdsApi.queue(), select: workingItems,
+    refetchInterval: realtimeConnected ? 20000 : 5000,
+    refetchIntervalInBackground: true, refetchOnReconnect: 'always', refetchOnWindowFocus: true,
+  })
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 10000)
+    const sync = () => setOnline(navigator.onLine)
+    window.addEventListener('online', sync)
+    window.addEventListener('offline', sync)
+    return () => { clearInterval(timer); window.removeEventListener('online', sync); window.removeEventListener('offline', sync) }
+  }, [])
+  useEffect(() => {
+    const onUpdate = event => {
+      const old = previous.current?.get(event.detail?.itemId)
+      if (event.detail?.status === 'CANCELLED' && old && old.startedQuantity > 0) {
+        toast.error(`Món đang pha vừa bị hủy: ${tableNameOf(old)} · Đơn #${old.order?.id}: ${old.product.name}`, { duration: 12000 })
       }
-      const remaining = pendingRef.current.filter(item => !itemsToUpdate.some(moved => moved.id === item.id))
-      audioService.stop()
-      groupItems(remaining, 'PENDING').forEach(group => {
-        audioService.speakText(buildOrderAnnounceText(group, 'pending'), { playAlert: true })
-      })
+    }
+    window.addEventListener('kds-item-update', onUpdate)
+    return () => window.removeEventListener('kds-item-update', onUpdate)
+  }, [])
+  useEffect(() => { setLimit(24) }, [mode, search])
+  useEffect(() => {
+    if (!dataUpdatedAt) return
+    if (previous.current) {
+      let added = 0
+      const changes = []
+      for (const item of queue) {
+        const old = previous.current.get(item.id)
+        added += old ? Math.max(0, item.quantity - old.quantity) : quantities(item).PENDING + quantities(item).IN_PROGRESS
+        if (old && (old.startedQuantity > 0 || ['IN_PROGRESS', 'DONE', 'SERVED'].includes(old.status)) &&
+          ((item.status === 'CANCELLED' && old.status !== 'CANCELLED') || item.quantity !== old.quantity || recipeKey(item) !== recipeKey(old))) {
+          changes.push(`${tableNameOf(item)} · Đơn #${item.order?.id}: ${item.product?.name}`)
+        }
+      }
+      if (added) {
+        toast.success(`Đã nhận thêm ${added} món`)
+        if (sound) audioService.speakText(`Có thêm ${added} món cần pha chế`, { playAlert: true })
+      }
+      if (changes.length) toast.error(`Lưu ý: món đang pha/đã xong vừa được sửa hoặc hủy.\n${changes.join('\n')}`, { duration: 12000 })
+    }
+    previous.current = new Map(queue.map(item => [item.id, item]))
+  }, [queue, dataUpdatedAt, sound])
+
+  const mutation = useMutation({
+    mutationFn: ({ action, items }) => kdsApi.prepare(action, items),
+    retry: false,
+    onSuccess: () => { setCancel(null) },
+    onSettled: async () => {
+      try {
+        await Promise.all(['kds-queue', 'kds-history', 'order-by-table', 'tables'].map(key => queryClient.invalidateQueries({ queryKey: [key] })))
+      } finally { actionLock.current = false }
     },
   })
+  const submit = (action, items) => {
+    if (actionLock.current || !online || error) return
+    actionLock.current = true
+    mutation.mutate({ action, items })
+  }
+  const groups = useMemo(() => groupPreparation(queue, { mode, search }), [queue, mode, search])
+  const total = useMemo(() => queue.reduce((result, item) => {
+    const counts = quantities(item)
+    return result + counts.PENDING + counts.IN_PROGRESS
+  }, 0), [queue])
+  const stale = items => items?.some(i => queue.find(q => q.id === i.id)?.version !== i.version)
+  const disabled = mutation.isPending || !online || Boolean(error)
+  const toggleSound = () => {
+    audioService.unlock()
+    audioService.setSoundEnabled(!sound)
+    if (!sound) audioService.speakText('Đã bật âm thanh pha chế')
+    else audioService.stop()
+    setSound(!sound)
+  }
 
-  const pendingIdsRef = useRef(null)
-  const primedSoundRef = useRef(false)
-
-  useEffect(() => {
-    audioService.setKdsActive(true)
-    const unlockOnGesture = () => audioService.unlock()
-    window.addEventListener('click', unlockOnGesture, { once: true })
-    window.addEventListener('keydown', unlockOnGesture, { once: true })
-    return () => {
-      audioService.setKdsActive(false)
-      window.removeEventListener('click', unlockOnGesture)
-      window.removeEventListener('keydown', unlockOnGesture)
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!soundEnabled) {
-      pendingIdsRef.current = null
-      primedSoundRef.current = false
-      audioService.stop()
-      return
-    }
-
-    const pendingGroups = groupItems(pending, 'PENDING')
-    const currentIds = new Set(pending.map(item => item.id))
-    const prevIds = pendingIdsRef.current
-
-    if (!primedSoundRef.current || prevIds == null) {
-      primedSoundRef.current = true
-      pendingIdsRef.current = currentIds
-      if (pending.length > 0) {
-        pendingGroups.forEach(group => {
-          audioService.speakText(buildOrderAnnounceText(group, 'pending'), { playAlert: true })
-        })
-      }
-      return
-    }
-
-    const newItems = pending.filter(item => !prevIds.has(item.id))
-    if (newItems.length > 0) {
-      groupItems(newItems, 'PENDING').forEach(group => {
-        audioService.speakText(buildOrderAnnounceText(group, 'new'), { playAlert: true })
-      })
-    }
-
-    pendingIdsRef.current = currentIds
-  }, [pending, soundEnabled])
-
-  // Periodic reminder voice alert every 2 minutes if pending orders remain unhandled
-  useEffect(() => {
-    if (!soundEnabled || pending.length === 0) return undefined
-
-    const timer = setInterval(() => {
-      if (pendingGroups.length > 0) {
-        audioService.remindPending(pendingGroups.length, pendingItemCount)
-      }
-    }, 2 * 60 * 1000)
-
-    return () => clearInterval(timer)
-  }, [pendingGroups, pendingItemCount, soundEnabled])
-
-  // Determine which columns to show based on activeTab and hideDoneColumn
-  const showPending = activeTab === 'ALL' || activeTab === 'PENDING'
-  const showInProgress = activeTab === 'ALL' || activeTab === 'IN_PROGRESS'
-  const showDone = (activeTab === 'ALL' && !hideDoneColumn) || activeTab === 'DONE'
-
-  // Decide if cards should be in multi-column grid inside Column
-  const isSingleTab = activeTab !== 'ALL'
-  const isFocusedTwoCol = activeTab === 'ALL' && hideDoneColumn
-
-  return (
-    <>
-      <ConfirmModal
-        isOpen={!!cancelTarget}
-        onClose={() => setCancelTarget(null)}
-        onConfirm={() => {
-          if (cancelTarget) {
-            updateGroupStatus.mutate({ itemsToUpdate: cancelTarget.items, status: 'CANCELLED' })
-            setCancelTarget(null)
-          }
-        }}
-        title="Xác nhận hủy món"
-        message={cancelTarget?.message || ''}
-        confirmText="Xác nhận hủy"
-        cancelText="Không hủy"
-        isDestructive
-      />
-      <div className="h-full min-h-0 flex flex-col gap-3">
-      {/* Top Header & Toolbar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 shrink-0 pb-1">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-amber-500/10 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center font-bold">
-              <Coffee size={18} />
-            </div>
-            <h1 className="text-xl sm:text-2xl font-black text-brand-900 dark:text-brand-50 tracking-tight">
-              KDS - Màn Hình Pha Chế
-            </h1>
-            <span className="hidden sm:inline-block px-2.5 py-0.5 rounded-full text-xs font-bold bg-brand-100 text-brand-700 dark:bg-brand-800 dark:text-brand-300">
-              {pendingGroups.length} đơn · {pendingItemCount} món chờ
-            </span>
-          </div>
-          <p className="text-xs text-brand-500 dark:text-brand-400 mt-0.5">
-            {loadAll ? 'Đang xem tất cả đơn' : `Hôm nay, ${format(new Date(), 'dd/MM/yyyy', { locale: vi })}`}
-            {soundEnabled ? ' · Giọng Việt tự động đọc đơn' : ' · Âm thanh tắt'}
-          </p>
-        </div>
-
-        {/* Action Controls */}
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Sound Toggle */}
-          <button
-            type="button"
-            onClick={toggleSound}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border shadow-sm ${
-              soundEnabled 
-                ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-white border-amber-500 shadow-amber-500/20 scale-[1.02]' 
-                : 'bg-white dark:bg-brand-800 text-brand-600 dark:text-brand-300 border-brand-200 dark:border-brand-700 hover:bg-brand-50'
-            }`}
-            title={soundEnabled ? 'Tắt âm thanh đọc đơn' : 'Bật âm thanh đọc đơn'}
-          >
-            {soundEnabled ? (
-              <>
-                <Volume2 size={16} className="animate-pulse" />
-                <span>Giọng đọc: Bật</span>
-              </>
-            ) : (
-              <>
-                <VolumeX size={16} />
-                <span>Giọng đọc: Tắt</span>
-              </>
-            )}
-          </button>
-
-          {/* Desktop Hide/Show Done Column Toggle */}
-          <button
-            type="button"
-            onClick={() => setHideDoneColumn(v => !v)}
-            className={`hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all shadow-sm ${
-              hideDoneColumn
-                ? 'bg-blue-600 text-white border-blue-600 shadow-blue-600/20'
-                : 'bg-white dark:bg-brand-800 text-brand-700 dark:text-brand-300 border-brand-200 dark:border-brand-700 hover:bg-brand-50 dark:hover:bg-brand-700'
-            }`}
-            title={hideDoneColumn ? 'Mở lại cột Đã xong' : 'Ẩn cột Đã xong để phóng to 2 cột chờ làm & đang làm'}
-          >
-            {hideDoneColumn ? <Eye size={15} /> : <EyeOff size={15} />}
-            <span>{hideDoneColumn ? 'Hiện cột Xong' : 'Chỉ đơn cần làm'}</span>
-          </button>
-
-          {/* Fullscreen Mode */}
-          <button
-            type="button"
-            onClick={toggleFullscreen}
-            className="p-1.5 rounded-xl bg-white dark:bg-brand-800 border border-brand-200 dark:border-brand-700 text-brand-600 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-brand-700 shadow-sm transition-all"
-            title={isFullscreen ? 'Thu nhỏ giao diện' : 'Phóng toàn màn hình'}
-          >
-            {isFullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
-          </button>
-
-          {/* Admin Date Switcher */}
-          {isAdmin && (
-            <div className="flex rounded-xl border border-brand-200 dark:border-brand-700 overflow-hidden bg-white dark:bg-brand-800 p-0.5 shadow-sm">
-              <button
-                type="button"
-                onClick={() => { setShowAll(false); setDoneLimit(DONE_PAGE_SIZE) }}
-                className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${!showAll ? 'bg-brand-600 text-white shadow-sm' : 'text-brand-700 dark:text-brand-300 hover:bg-brand-50'}`}
-              >
-                Hôm nay
-              </button>
-              <button
-                type="button"
-                onClick={() => { setShowAll(true); setDoneLimit(DONE_PAGE_SIZE) }}
-                className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${showAll ? 'bg-brand-600 text-white shadow-sm' : 'text-brand-700 dark:text-brand-300 hover:bg-brand-50'}`}
-              >
-                Tất cả
-              </button>
-            </div>
-          )}
+  return <div className="kds-page flex flex-col min-h-0 min-w-0 h-full text-brand-900 dark:text-brand-50 gap-3">
+    <header className="space-y-3 shrink-0">
+      <div className="flex items-center justify-between gap-2">
+        <h1 className="min-w-0 text-xl sm:text-2xl font-extrabold flex items-center gap-2"><Coffee className="hidden min-[360px]:block shrink-0" />Pha chế</h1>
+        <div className="flex gap-1 sm:gap-2 shrink-0">
+          <Button className="h-11 w-11 p-0 touch-manipulation" variant="outline" onClick={toggleSound} aria-label={sound ? 'Tắt âm thanh' : 'Bật âm thanh'}>{sound ? <Volume2 size={20} /> : <VolumeX size={20} />}</Button>
+          <Button className="h-11 w-11 p-0 touch-manipulation" variant="outline" onClick={() => refetch()} disabled={isFetching || !online} aria-label="Làm mới"><RefreshCw size={20} className={isFetching ? 'animate-spin' : ''} /></Button>
+          <Button className="h-11 w-11 p-0 touch-manipulation" variant="outline" onClick={() => {
+            const promise = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.()
+            promise?.catch(() => toast.error('Thiết bị không hỗ trợ toàn màn hình'))
+          }} aria-label="Toàn màn hình"><Maximize2 size={20} /></Button>
         </div>
       </div>
-
-      {/* Responsive View Tabs: Highly accessible on mobile, tablet & desktop */}
-      <div className="flex items-center gap-1.5 p-1 bg-white/80 dark:bg-brand-900/80 rounded-xl border border-brand-200/80 dark:border-brand-800 shrink-0 overflow-x-auto custom-scrollbar">
-        <button
-          type="button"
-          onClick={() => setActiveTab('ALL')}
-          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
-            activeTab === 'ALL'
-              ? 'bg-brand-800 text-white shadow-sm'
-              : 'text-brand-600 dark:text-brand-400 hover:bg-brand-100/60 dark:hover:bg-brand-800'
-          }`}
-        >
-          <span>Tất cả các cột</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('PENDING')}
-          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
-            activeTab === 'PENDING'
-              ? 'bg-amber-500 text-white shadow-sm'
-              : 'text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/40'
-          }`}
-        >
-          <span>Chờ làm</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${activeTab === 'PENDING' ? 'bg-white text-amber-700' : 'bg-amber-100 dark:bg-amber-900/60 text-amber-800'}`}>
-            {groupItems(pending, 'PENDING').length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('IN_PROGRESS')}
-          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
-            activeTab === 'IN_PROGRESS'
-              ? 'bg-blue-600 text-white shadow-sm'
-              : 'text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40'
-          }`}
-        >
-          <span>Đang làm</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${activeTab === 'IN_PROGRESS' ? 'bg-white text-blue-700' : 'bg-blue-100 dark:bg-blue-900/60 text-blue-800'}`}>
-            {groupItems(inProgress, 'IN_PROGRESS').length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('DONE')}
-          className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
-            activeTab === 'DONE'
-              ? 'bg-emerald-600 text-white shadow-sm'
-              : 'text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
-          }`}
-        >
-          <span>Đã xong</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-black ${activeTab === 'DONE' ? 'bg-white text-emerald-700' : 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800'}`}>
-            {groupItems(done, 'DONE').length}
-          </span>
-        </button>
+      <p className="text-xs text-brand-500" role="status">{!online ? 'Mất mạng — tạm dừng thao tác' : realtimeConnected ? 'Đang đồng bộ trực tiếp' : 'Đang kết nối trực tiếp · kiểm tra dữ liệu mỗi 5 giây'}</p>
+      <div className="flex flex-wrap gap-2 items-center">
+        <div className="flex shrink-0 rounded-xl border border-brand-200 dark:border-brand-700 overflow-hidden">
+          {[['dish', 'Theo món'], ['table', 'Theo bàn']].map(([value, label]) => <button key={value} onClick={() => setMode(value)} aria-pressed={mode === value}
+            className={`px-3 sm:px-4 min-h-11 touch-manipulation font-bold text-sm ${mode === value ? 'bg-brand-700 text-white' : 'bg-white dark:bg-brand-800'}`}>{label}</button>)}
+        </div>
+        <input value={search} onChange={e => setSearch(e.target.value)} type="search" aria-label="Tìm món, bàn hoặc mã đơn"
+          placeholder="Tìm món, bàn, mã đơn…" className="order-last md:order-none w-full md:w-auto min-h-11 md:flex-1 min-w-0 text-base px-3 rounded-xl border border-brand-200 dark:border-brand-700 bg-white dark:bg-brand-800" />
+        <Button variant="outline" className="ml-auto min-h-11 rounded-xl gap-2 px-3 touch-manipulation" aria-expanded={showSettings} aria-controls="kds-settings" onClick={() => setShowSettings(v => !v)}>
+          <SlidersHorizontal size={18} /><span>Tùy chọn</span>
+        </Button>
       </div>
-
-      {isLoading && <p className="text-brand-500 font-medium">Đang tải danh sách hàng đợi...</p>}
-      {error && <p className="text-red-600 font-medium">{error.message}</p>}
-
-      {/* Main Responsive Columns Container */}
-      <div className={`flex-1 min-h-0 ${
-        isSingleTab
-          ? 'flex flex-col min-h-0'
-          : hideDoneColumn
-            ? 'grid grid-cols-1 md:grid-cols-2 gap-3.5 min-h-0'
-            : 'flex md:grid md:grid-cols-3 overflow-x-auto md:overflow-x-visible snap-x snap-mandatory gap-3.5 pb-2 md:pb-0 min-h-0'
-      }`}>
-        {showPending && (
-          <div className={!isSingleTab && activeTab === 'ALL' ? 'min-w-[85vw] sm:min-w-[340px] md:min-w-0 snap-center flex-1 h-full min-h-0 flex flex-col' : 'flex-1 h-full min-h-0 flex flex-col'}>
-            <Column
-              title="Chờ làm"
-              status="PENDING"
-              items={pending}
-              icon={Clock}
-              colorClass="text-amber-500"
-              badgeBg="bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border-amber-300"
-              onUpdate={updateGroupStatus.mutate}
-              isUpdating={updateGroupStatus.isPending}
-              now={now}
-              isSingleTab={isSingleTab}
-              setCancelTarget={setCancelTarget}
-            />
-          </div>
-        )}
-
-        {showInProgress && (
-          <div className={!isSingleTab && activeTab === 'ALL' ? 'min-w-[85vw] sm:min-w-[340px] md:min-w-0 snap-center flex-1 h-full min-h-0 flex flex-col' : 'flex-1 h-full min-h-0 flex flex-col'}>
-            <Column
-              title="Đang làm"
-              status="IN_PROGRESS"
-              items={inProgress}
-              icon={PlayCircle}
-              colorClass="text-blue-500"
-              badgeBg="bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 border-blue-300"
-              onUpdate={updateGroupStatus.mutate}
-              isUpdating={updateGroupStatus.isPending}
-              now={now}
-              isSingleTab={isSingleTab}
-              setCancelTarget={setCancelTarget}
-            />
-          </div>
-        )}
-
-        {showDone && (
-          <div className={!isSingleTab && activeTab === 'ALL' ? 'min-w-[85vw] sm:min-w-[340px] md:min-w-0 snap-center flex-1 h-full min-h-0 flex flex-col' : 'flex-1 h-full min-h-0 flex flex-col'}>
-            <Column
-              title="Đã xong"
-              status="DONE"
-              items={done}
-              icon={CheckCircle2}
-              colorClass="text-emerald-500"
-              badgeBg="bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-300"
-              visibleLimit={doneLimit}
-              onLoadMore={() => setDoneLimit(n => n + DONE_PAGE_SIZE)}
-              now={now}
-              isSingleTab={isSingleTab}
-              setCancelTarget={setCancelTarget}
-            />
-          </div>
-        )}
+      {showSettings && <div id="kds-settings" className="flex flex-wrap gap-x-4 gap-y-2 items-center p-3 rounded-xl bg-brand-100/60 dark:bg-brand-800">
+        <label className="text-xs flex items-center gap-2">Cảnh báo sau
+          <input aria-label="Số phút cảnh báo" type="number" inputMode="numeric" min="1" max="120" step="1" value={warningMinutes} onChange={e => {
+            const value = Number(e.target.value)
+            if (Number.isInteger(value) && value >= 1 && value <= 120) { setWarningMinutes(value); localStorage.setItem('kds-warning-minutes', value) }
+          }} className="w-20 min-h-11 text-base rounded-xl border border-brand-200 dark:border-brand-700 bg-white dark:bg-brand-800 px-2" />phút
+        </label>
+      </div>}
+      <div className="flex min-w-0 gap-3 items-center justify-between">
+      <div className="min-w-0 text-sm"><p className="font-bold">Đã nhận tự động · {total} món cần làm</p><p className="text-xs text-brand-500 mt-1">Phục vụ xác nhận giao món trên màn Order.</p></div>
+      <Link to="/kds/history" aria-label="Lịch sử pha chế" className="shrink-0 min-h-11 min-w-11 px-3 rounded-xl border border-brand-200 dark:border-brand-700 flex items-center justify-center gap-2 text-sm font-semibold bg-white dark:bg-brand-800">
+        <History size={18} /><span className="hidden sm:inline">Lịch sử</span>
+      </Link>
       </div>
-    </div>
-    </>
-  )
-}
-
-function Column({ 
-  title, 
-  status, 
-  items, 
-  icon: Icon, 
-  colorClass, 
-  badgeBg,
-  onUpdate, 
-  isUpdating, 
-  visibleLimit, 
-  onLoadMore,
-  now,
-  isSingleTab = false,
-  setCancelTarget
-}) {
-  const sortedGroups = useMemo(() => groupItems(items, status), [items, status])
-  const visibleGroups = visibleLimit ? sortedGroups.slice(0, visibleLimit) : sortedGroups
-  const remaining = visibleLimit ? Math.max(sortedGroups.length - visibleLimit, 0) : 0
-
-  return (
-    <div className="flex-1 min-h-0 flex flex-col bg-brand-50/70 dark:bg-brand-900/60 rounded-2xl p-3 sm:p-4 h-full min-w-0 border border-brand-200/80 dark:border-brand-800 shadow-sm overflow-hidden">
-      {/* Column Header */}
-      <div className="flex items-center justify-between mb-3 shrink-0 pb-2 border-b border-brand-200/60 dark:border-brand-800">
-        <h2 className="font-extrabold text-base sm:text-lg text-brand-900 dark:text-brand-50 flex items-center gap-2">
-          <Icon className={colorClass} size={22} />
-          <span>{title}</span>
-        </h2>
-        <span className={`px-2.5 py-0.5 rounded-full text-xs font-black border ${badgeBg || 'bg-white'}`}>
-          {sortedGroups.length} đơn
-        </span>
-      </div>
-
-      {/* Orders List Container */}
-      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-1 pb-4">
-        {visibleGroups.length > 0 ? (
-          <div className={
-            isSingleTab 
-              ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5' 
-              : 'flex flex-col gap-3'
-          }>
-            {visibleGroups.map((group, idx) => {
-              const waitMinutes = Math.max(0, Math.floor((now - group.time) / 60000))
-              const isUrgent = status !== 'DONE' && waitMinutes >= 10
-              const isWarning = status !== 'DONE' && waitMinutes >= 5 && waitMinutes < 10
-
-              return (
-                <Card 
-                  key={`${group.tableName}-${group.time}-${idx}`} 
-                  className={`rounded-2xl transition-all duration-200 border-2 overflow-hidden shadow-sm hover:shadow-md shrink-0 ${
-                    isUrgent
-                      ? 'border-red-400 dark:border-red-600 bg-red-50/20 dark:bg-red-950/20'
-                      : isWarning
-                        ? 'border-amber-300 dark:border-amber-600/70 bg-amber-50/20 dark:bg-amber-950/20'
-                        : 'border-brand-200/80 dark:border-brand-700 bg-white dark:bg-brand-850'
-                  }`}
-                >
-                  <CardContent className="p-3.5 sm:p-4 flex flex-col justify-between h-full">
-                    {/* Card Header: Table Name & Time Alert */}
-                    <div>
-                      <div className="flex items-center justify-between gap-2 mb-2 pb-2 border-b border-brand-100 dark:border-brand-800">
-                        <div className="min-w-0 flex items-baseline gap-2">
-                          <span className="font-black text-xl sm:text-2xl text-brand-900 dark:text-brand-50 tracking-tight whitespace-nowrap">
-                            {group.tableName}
-                          </span>
-                          {group.customerName && (
-                            <span className="text-xs font-semibold text-brand-500 dark:text-brand-400 truncate">
-                              · {group.customerName}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          <div className="flex items-center gap-1 text-xs font-bold text-brand-600 dark:text-brand-300">
-                            <Clock size={13} />
-                            <span>{format(new Date(group.time), 'HH:mm')}</span>
-                          </div>
-                          {status !== 'DONE' && (
-                            <span className={`inline-block text-[11px] font-bold px-2 py-0.5 rounded-full ${
-                              isUrgent 
-                                ? 'bg-red-500 text-white animate-pulse' 
-                                : isWarning 
-                                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200 border border-amber-300' 
-                                  : 'bg-brand-100 dark:bg-brand-800 text-brand-700 dark:text-brand-300'
-                            }`}>
-                              {waitMinutes === 0 ? 'Mới' : `${waitMinutes}p`}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Items List */}
-                      <div className="space-y-2 mb-3">
-                        {group.items.map(item => (
-                          <div 
-                            key={item.id} 
-                            className="p-2.5 rounded-xl bg-brand-50/60 dark:bg-brand-900/50 border border-brand-100/80 dark:border-brand-800 flex flex-col"
-                          >
-                            <div className="flex items-start gap-2">
-                              <span className="font-extrabold text-base text-brand-700 dark:text-brand-300 shrink-0 pt-0.5">
-                                {item.quantity}x
-                              </span>
-                              <div className="flex-1 min-w-0">
-                                <span className="font-bold text-base text-brand-900 dark:text-brand-50 leading-snug">
-                                  {item.product?.name}
-                                </span>
-                              </div>
-                            </div>
-                            {item.note && (
-                              <div className="mt-1.5 flex items-start gap-1 text-xs font-semibold text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/60 px-2 py-1 rounded-md border border-amber-200 dark:border-amber-800/80">
-                                <span>⚠️ Lưu ý:</span>
-                                <span>{item.note}</span>
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Action Button: Giant touch target for easy tapping */}
-                    {status === 'PENDING' && (
-                      <div className="pt-1 mt-auto space-y-2">
-                        <button
-                          type="button"
-                          onClick={() => onUpdate({ itemsToUpdate: group.items, status: 'IN_PROGRESS' })}
-                          disabled={isUpdating}
-                          className="w-full h-12 justify-center text-white bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 active:scale-98 rounded-xl text-sm sm:text-base font-bold flex items-center gap-2 shadow-md shadow-blue-600/20 transition-all disabled:opacity-50"
-                        >
-                          <PlayCircle size={20} />
-                          <span>Bắt đầu làm ({group.items.length} món)</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setCancelTarget({
-                            items: group.items,
-                            message: `Hủy ${group.items.length} món của ${group.tableName}?
-
-Lý do: Hết hàng / không làm được`,
-                          })}
-                          disabled={isUpdating}
-                          className="w-full h-9 justify-center text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 hover:bg-red-100 dark:hover:bg-red-900/50 border border-red-200 dark:border-red-800 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all disabled:opacity-50"
-                        >
-                          <Ban size={15} />
-                          <span>Hủy món</span>
-                        </button>
-                      </div>
-                    )}
-
-                    {status === 'IN_PROGRESS' && (
-                      <div className="pt-1 mt-auto space-y-2">
-                        <button
-                          type="button"
-                          onClick={() => onUpdate({ itemsToUpdate: group.items, status: 'DONE' })}
-                          disabled={isUpdating}
-                          className="w-full h-12 justify-center text-white bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-700 hover:to-emerald-800 active:scale-98 rounded-xl text-sm sm:text-base font-bold flex items-center gap-2 shadow-md shadow-emerald-600/20 transition-all disabled:opacity-50"
-                        >
-                          <CheckCircle2 size={20} />
-                          <span>Hoàn thành ({group.items.length} món)</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setCancelTarget({
-                            items: group.items,
-                            message: `Hủy ${group.items.length} món đang làm của ${group.tableName}?`,
-                          })}
-                          disabled={isUpdating}
-                          className="w-full h-9 justify-center text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 hover:bg-red-100 dark:hover:bg-red-900/50 border border-red-200 dark:border-red-800 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all disabled:opacity-50"
-                        >
-                          <Ban size={15} />
-                          <span>Hủy món</span>
-                        </button>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-              )
-            })}
-          </div>
-        ) : (
-          <div className="flex flex-col items-center justify-center text-brand-400 py-12 border-2 border-dashed border-brand-200/80 dark:border-brand-800 rounded-2xl">
-            <Sparkles size={28} className="opacity-40 mb-2" />
-            <p className="font-semibold text-sm">Không có đơn nào trong mục này</p>
-          </div>
-        )}
-
-        {remaining > 0 && (
-          <div className="pt-3">
-            <Button variant="outline" className="w-full font-bold" onClick={onLoadMore}>
-              Xem thêm {remaining} đơn đã xong
-            </Button>
-          </div>
-        )}
-      </div>
-    </div>
-  )
+    </header>
+    {error && <div role="alert" className="p-3 rounded-xl bg-red-50 dark:bg-red-950 text-red-800 dark:text-red-200">Không tải được dữ liệu mới. Thao tác đang tạm khóa. <button type="button" onClick={() => refetch()} className="min-h-11 px-2 underline font-bold">Thử lại</button></div>}
+    <section aria-label="Danh sách pha chế" className="kds-queue flex-1 overflow-y-auto overscroll-y-contain min-h-0 min-w-0 rounded-2xl bg-brand-100/70 dark:bg-brand-950 p-3 sm:p-4">
+      {isLoading ? <div role="status" aria-label="Đang tải hàng đợi pha chế" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17.5rem),1fr))] gap-5">{Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="h-64" />)}</div> : groups.length === 0 ? <p className="p-8 text-center text-brand-500">{queue.length ? 'Không có món phù hợp.' : 'Chưa có món cần pha chế. Món mới sẽ hiện sau khi nhân viên gửi order.'}</p> : <>
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17.5rem),1fr))] gap-5 sm:gap-6 items-start">
+          {groups.slice(0, limit).map(group => <PreparationCard key={`${mode}-${group.key}`} group={group} mode={mode} now={now} warningMinutes={warningMinutes}
+            disabled={disabled} onCancel={setCancel} />)}
+        </div>
+        {groups.length > limit && <Button className="w-full mt-4" variant="outline" onClick={() => setLimit(n => n + 24)}>Xem thêm ({groups.length - limit} nhóm)</Button>}
+      </>}
+    </section>
+    <ConfirmModal mobileSheet isOpen={Boolean(cancel)} title="Hủy món" isDestructive isLoading={mutation.isPending}
+      onClose={() => !mutation.isPending && setCancel(null)} confirmText="Xác nhận hủy"
+      message={cancel ? `${cancel.some(i => i.startedQuantity > 0 || i.status !== 'PENDING') ? 'CẢNH BÁO: Có món đang pha, đã xong hoặc đã phục vụ. Kiểm tra với phục vụ trước khi hủy.\n\n' : ''}Hủy toàn bộ các dòng sau và trừ khỏi hóa đơn:\n${cancel.map(i => `${tableNameOf(i)} · Đơn #${i.order?.id}: ${i.quantity} ${i.product.name}`).join('\n')}` : ''}
+      onConfirm={() => {
+        if (stale(cancel)) { toast.error('Món đã thay đổi, hãy kiểm tra và chọn lại.'); setCancel(null); return }
+        submit('CANCEL', cancel.map(i => ({ itemId: i.id, quantity: i.quantity, expectedVersion: i.version })))
+      }} />
+  </div>
 }

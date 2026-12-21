@@ -54,10 +54,10 @@ public class ReportServiceImpl implements ReportService {
 
         Map<String, Long> productCount = orders.stream()
                 .flatMap(o -> o.getItems().stream())
-                .filter(item -> item.getProduct() != null)
+                .filter(item -> item.getProduct() != null && item.getBillableQuantity() > 0)
                 .collect(Collectors.groupingBy(
                         item -> item.getProduct().getName(),
-                        Collectors.summingLong(OrderItem::getQuantity)));
+                        Collectors.summingLong(OrderItem::getBillableQuantity)));
 
         return productCount.entrySet().stream()
                 .sorted(Map.Entry.<String, Long>comparingByValue().reversed())

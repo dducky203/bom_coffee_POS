@@ -2,12 +2,18 @@ package com.bomcoffee.pos.payment.service.impl;
 
 import com.bomcoffee.pos.billiard.service.BilliardService;
 import com.bomcoffee.pos.common.enums.OrderStatus;
+import com.bomcoffee.pos.common.enums.OrderItemStatus;
 import com.bomcoffee.pos.common.enums.TableStatus;
 import com.bomcoffee.pos.common.exception.BusinessException;
 import com.bomcoffee.pos.common.exception.ResourceNotFoundException;
 import com.bomcoffee.pos.notification.NotificationService;
 import com.bomcoffee.pos.notification.dto.TableStatusNotificationDTO;
+import com.bomcoffee.pos.notification.dto.KdsNotificationDTO;
 import com.bomcoffee.pos.order.entity.Order;
+import com.bomcoffee.pos.order.entity.OrderItem;
+import com.bomcoffee.pos.order.entity.OrderItemStatusLog;
+import com.bomcoffee.pos.order.repository.OrderItemRepository;
+import com.bomcoffee.pos.order.repository.OrderItemStatusLogRepository;
 import com.bomcoffee.pos.order.repository.OrderRepository;
 import com.bomcoffee.pos.payment.controller.PaymentController.CheckoutRequest;
 import com.bomcoffee.pos.payment.controller.PaymentController.PaymentDetail;
@@ -36,9 +42,20 @@ public class PaymentServiceImpl implements PaymentService {
     private final TableRepository tableRepository;
     private final BilliardService billiardService;
     private final NotificationService notificationService;
+    private final OrderItemRepository orderItemRepository;
+    private final OrderItemStatusLogRepository statusLogRepository;
 
     @Override
     public List<Payment> checkout(Long orderId, CheckoutRequest req, User cashier) {
+        return settle(orderId, req, cashier, true);
+    }
+
+    @Override
+    public List<Payment> prepay(Long orderId, CheckoutRequest req, User cashier) {
+        return settle(orderId, req, cashier, false);
+    }
+
+    private List<Payment> settle(Long orderId, CheckoutRequest req, User cashier, boolean returningTable) {
         Order order = orderRepository.findByIdWithItems(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order", orderId));
         orderRepository.findByIdWithBilliardSessions(orderId);
@@ -53,6 +70,7 @@ public class PaymentServiceImpl implements PaymentService {
         }
 
         finishPlayingBilliard(order);
+        if (returningTable) cancelUndeliveredItems(order, cashier);
 
         BigDecimal discount = req.getDiscountAmount() != null ? req.getDiscountAmount() : BigDecimal.ZERO;
         if (discount.compareTo(BigDecimal.ZERO) < 0) {
@@ -62,12 +80,15 @@ public class PaymentServiceImpl implements PaymentService {
         order.recalculate();
 
         BigDecimal finalAmount = order.getFinalAmount() != null ? order.getFinalAmount() : BigDecimal.ZERO;
+        if (finalAmount.signum() < 0) {
+            throw new BusinessException("Giảm giá vượt quá tiền các món đã giao và tiền giờ", "INVALID_DISCOUNT");
+        }
 
         if (req.getPayments() == null || req.getPayments().isEmpty()) {
             throw new BusinessException("Phải có ít nhất 1 phương thức thanh toán", "NO_PAYMENT_METHOD");
         }
 
-        if (req.getPayments().size() == 1 && finalAmount.compareTo(BigDecimal.ZERO) > 0) {
+        if (req.getPayments().size() == 1) {
             req.getPayments().get(0).setAmount(finalAmount);
         }
 
@@ -87,7 +108,7 @@ public class PaymentServiceImpl implements PaymentService {
         LocalDateTime paidAt = LocalDateTime.now();
 
         for (PaymentDetail detail : req.getPayments()) {
-            if (finalAmount.compareTo(BigDecimal.ZERO) > 0 && detail.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
+            if (detail.getAmount().signum() < 0 || (finalAmount.compareTo(BigDecimal.ZERO) > 0 && detail.getAmount().compareTo(BigDecimal.ZERO) <= 0)) {
                 throw new BusinessException("Số tiền thanh toán phải lớn hơn 0", "INVALID_PAYMENT_AMOUNT");
             }
 
@@ -124,5 +145,36 @@ public class PaymentServiceImpl implements PaymentService {
 
     private void finishPlayingBilliard(Order order) {
         billiardService.stopPlayingSessionsForOrder(order);
+    }
+
+    private void cancelUndeliveredItems(Order order, User cashier) {
+        List<OrderItem> cancelled = new ArrayList<>();
+        for (OrderItem item : order.getItems()) {
+            if (item.getStatus() == OrderItemStatus.CANCELLED) continue;
+            int served = item.getServedQuantity();
+            int remaining = item.getQuantity() - served;
+            if (remaining <= 0) continue;
+            OrderItemStatus previous = item.getStatus();
+            item.setStartedQuantity(item.getStartedQuantity());
+            item.setCompletedQuantity(item.getCompletedQuantity());
+            item.setServedQuantity(served);
+            item.setCancelledQuantity(remaining);
+            item.setStatus(OrderItemStatus.CANCELLED);
+            item.setUpdatedBy(cashier == null ? null : cashier.getUsername());
+            statusLogRepository.save(OrderItemStatusLog.builder().orderItem(item)
+                    .fromStatus(previous.name()).toStatus(OrderItemStatus.CANCELLED.name())
+                    .changedBy(item.getUpdatedBy())
+                    .note("CHECKOUT_CANCEL: " + remaining + " chưa giao khi trả bàn; đã giao: " + served).build());
+            cancelled.add(item);
+        }
+        if (cancelled.isEmpty()) return;
+        // Flush versioned rows before settling; a simultaneous delivery rolls back the whole checkout.
+        orderItemRepository.saveAllAndFlush(cancelled);
+        for (OrderItem item : cancelled) {
+            notificationService.broadcastKdsUpdate(KdsNotificationDTO.builder()
+                    .type("STATUS_UPDATED").itemId(item.getId()).orderId(order.getId())
+                    .status(OrderItemStatus.CANCELLED).quantity(item.getCancelledQuantity())
+                    .productName(item.getProduct().getName()).build());
+        }
     }
 }

@@ -40,16 +40,16 @@ flowchart TD
     F -->|Trả trước| G[Gửi & Thanh toán]
     F -->|Trả sau| H[Gửi Order — Trả sau]
     
-    G --> I[KDS: chuông + giọng đọc đủ món]
+    G --> I[KDS: gom theo món, thông báo món mới]
     H --> I
     
     I --> J{Pha chế}
-    J -->|Làm được| K[Bắt đầu làm → Hoàn thành]
+    J -->|Làm được| K[Tự nhận món → Pha chế không cần bấm màn hình]
     J -->|Hết hàng| X1[Hủy món trên Order hoặc KDS]
     X1 --> E2[Khách order món khác]
     E2 --> I
     
-    K --> L[Phục vụ: Ra món / giao mang về]
+    K --> L[Phục vụ: Xác nhận Đã giao trên Order]
     
     L --> M{Khách ra về}
     
@@ -79,6 +79,7 @@ Hệ thống hỗ trợ 4 vai trò chính:
 | **Hủy món / Hủy đơn** | ✅ | ✅ | ✅* | ✅** |
 | **Thanh toán & Trả bàn** | ✅ | ✅ | ✅* | ❌ |
 | **Lịch sử đơn hàng** | ✅ | ✅ | ❌ | ❌ |
+| **Lịch sử pha chế (trong KDS)** | ✅ | ✅ | ✅ | ✅ |
 | **Báo cáo doanh thu** | ✅ | ❌ | ❌ | ❌ |
 | **Menu, Giá bi-a, Bàn, Nhân viên** | ✅ | ❌ | ❌ | ❌ |
 
@@ -121,6 +122,8 @@ Hệ thống hỗ trợ 4 vai trò chính:
 2. Nhấp món → popup **Tùy chọn món**:
    - Số lượng (`+` / `-`)
    - Mức đá / đường (`0%`, `50%`, `100%`)
+   - **Size**: dropdown của hệ thống gồm S/M/L, mặc định **L**; chọn **Không chọn** nếu không cần ghi size.
+   - **Nóng / lạnh**: dropdown **Không chọn / Nóng / Lạnh**, mặc định không chọn. Cả hai mục đều không bắt buộc, không cộng phụ phí; món không có tùy chọn đồ uống không tự nhận size L.
    - Topping (nếu có)
    - Ghi chú thêm (ví dụ: *ít ngọt, bỏ ly mang về*)
 3. Nhấn **Thêm vào giỏ hàng**.
@@ -140,37 +143,54 @@ Hệ thống hỗ trợ 4 vai trò chính:
 
 ## 4. QUY TRÌNH 2: PHA CHẾ KDS & THÔNG BÁO GIỌNG NÓI
 
-Màn hình KDS (`/kds`) dành cho quầy pha chế (và các role được phép xem).
+Màn hình KDS (`/kds`) dành cho quầy pha chế (và các role được phép xem). Dùng được trên điện thoại, tablet và máy tính. Chỉ hiện món đã được nhân viên **gửi order** và còn chờ/đang pha. Giỏ hàng chưa gửi không hiện; món đã xong toàn bộ, đã phục vụ hoặc đã hủy không nằm ở đây. Khi không còn việc, màn hình hiển thị **Chưa có món cần pha chế**.
 
 ### 🔊 1. Thông Báo Giọng Nói & Âm Thanh
 
-- **Chuông**: khi có đơn mới.
-- **Giọng đọc tiếng Việt** (Google TTS, tốc độ ~1.5×), đọc **đủ bàn + từng món + ghi chú** (không chỉ “N món”).
-  - Ví dụ đơn mới:  
-    👉 *"Bàn 4 có đơn mới. 1 Trà sữa, đá 50 phần trăm, đường 100 phần trăm. 1 Sữa chua."*
-  - Ví dụ hàng chờ / mang về:  
-    👉 *"Có đơn chờ pha chế tại Mang về. 2 Cà phê sữa, đá 100 phần trăm."*
-- **Nhắc nhở**: đơn còn ở cột *Chờ làm* quá lâu sẽ được nhắc lại.
-- **Bật/Tắt âm thanh**: nút góc trên phải KDS. Lần đầu cần nhấp chuột trên trang để trình duyệt cho phép phát âm.
+- Khi có thêm món, màn hình tự nhận và hiện thông báo. Nếu bật âm thanh, phát chuông và đọc số lượng, ví dụ: *"Có thêm 3 món cần pha chế"*.
+- **Bật/Tắt âm thanh**: nút loa ở góc trên phải; lựa chọn được lưu trên thiết bị. Lần đầu cần chạm nút để trình duyệt cho phép phát âm.
+- Món chờ quá lâu có viền và nhãn cảnh báo. Mở **Tùy chọn → Cảnh báo sau** để chọn 1–120 phút (mặc định 10 phút). Không có nhắc giọng nói định kỳ.
 
 ### 📋 2. Xử Lý Đơn
 
-1. **Chờ làm (`PENDING`)** → **`Bắt đầu làm`** → chuyển **Đang làm**.
-2. **Đang làm (`IN_PROGRESS`)** → **`Hoàn thành`** → chuyển **Đã xong**.
-3. **Đã xong (`DONE`)**: lưu vết món đã pha xong; phục vụ bấm **Ra món** trên Order khi bưng ra bàn.
+1. Món được **nhận tự động ngay khi nhân viên gửi order**. Pha chế không cần bấm nhận, xong hay xong một phần; chỉ thao tác nếu cần **Hủy món**.
+2. Mặc định xem **Theo món**: cùng ID món được gom vào một thẻ dù khác topping. Ví dụ 1 cà phê thường và 1 cà phê thêm kem muối hiện **Tổng cần làm: 2 món**. Mỗi bàn có khung riêng với số lượng, yêu cầu pha chế, thời gian và mã đơn. **Theo bàn** đổi cách xem theo từng bàn.
+3. Pha chế đọc yêu cầu và làm món. Khi thực tế đã giao món cho khách, nhân viên phục vụ bấm **Đã giao N** tại dòng món trên màn Order, hoặc **Đã giao tất cả** nếu đã giao hết các dòng đang hiển thị. KDS tự cập nhật và bỏ các dòng đã giao; không cần thao tác thêm tại quầy pha chế.
+4. Món gọi thêm tự cộng vào tổng nhưng vẫn có dòng, thời gian và mã đơn riêng. Xác nhận giao một dòng không làm mất món mới của bàn khác.
+5. Không tự đánh dấu đã xong/giao theo bộ đếm thời gian. Nếu phục vụ chưa xác nhận đã giao, món vẫn hiện để không bỏ sót.
+6. Khi **Thanh toán & trả bàn**, món chưa xác nhận đã giao tự chuyển sang **Đã hủy**, rời KDS và được trừ khỏi hóa đơn. Nếu dòng 5 món đã giao 3 thì chỉ hủy/trừ tiền 2 món còn lại. Màn Order hiện trước số món hủy và tiền cần thu. Hãy xác nhận đúng các món đã ra bàn trước khi trả bàn. **Gửi & thanh toán** trả trước vẫn giữ món để pha.
 
-Có thể lọc tab theo trạng thái hoặc xem toàn bộ cột.
+Tìm bằng tên món, tên bàn hoặc mã đơn. KDS mở ngay danh sách đã nhận, không có các tab chờ/đang pha cần chuyển qua lại. Chi tiết bàn mở sẵn; có thể nhấn **Chi tiết phân bổ** để thu gọn. Lịch sử được xem riêng qua nút **Lịch sử**.
 
 ### ❌ 3. Hủy Món Trên KDS (Hết Hàng)
 
 Khi hết nguyên liệu / không làm được món:
 
-1. Ở cột **Chờ làm** hoặc **Đang làm**, mở thẻ đơn.
-2. Nhấn **`Hủy món (hết hàng)`** → xác nhận.
-3. Món biến mất khỏi hàng chờ KDS, trạng thái **Đã hủy**, **tiền bị trừ khỏi hóa đơn**.
+1. Tại đúng dòng món của bàn, nhấn **Hủy món**. Mỗi dòng chỉ có một nút hủy; không có nút hủy cả nhóm ở đầu thẻ. Chỉ áp dụng cho hóa đơn đang mở.
+2. Kiểm tra danh sách bàn, mã đơn và số lượng trong cửa sổ xác nhận. Nếu món đã được nhận pha/đã xong, cần trao đổi với phục vụ trước khi xác nhận hủy.
+3. Món rời hàng chờ, được tra cứu tại **Lịch sử → Đã hủy**, **tiền bị trừ khỏi hóa đơn**. Hủy theo cả dòng món, không ảnh hưởng các bàn khác nếu chỉ chọn dòng của một bàn.
 4. Phục vụ / thu ngân thông báo khách và **order món khác** trên màn Order (đơn vẫn mở).
 
 > ⚠️ Hủy món trên KDS **không** đóng bàn. Chỉ hủy cả đơn từ màn Order (mục 6.4).
+
+Món mới đã được nhận tự động, nên cần đổi số lượng/công thức sau khi gửi thì báo pha chế rồi hủy/gọi lại theo quy trình trên. Nút **Sửa số lượng** chỉ còn áp dụng cho dữ liệu cũ chưa được nhận.
+
+### 📱 4. Thao Tác Trên Điện Thoại & Tablet
+
+- **Điện thoại dọc**: thẻ món xếp một cột, ô tìm kiếm đủ chiều ngang; mỗi thẻ có khoảng cách, viền, bóng và nền rõ ràng. Nút hủy cao ít nhất 44px, nằm đúng dòng bàn.
+- **Tablet dọc/ngang**: số cột tự điều chỉnh theo vùng nội dung còn lại sau thanh điều hướng; nội dung dài tự xuống dòng. Có thể xoay màn hình trong khi xem hoặc nhập số lượng.
+- **Tùy chọn**: nhấn để mở/đóng cấu hình thời gian cảnh báo. Nút **Lịch sử** (biểu tượng đồng hồ trên màn hình hẹp) mở trang tra cứu riêng.
+- **Xác nhận hủy**: trên điện thoại, bảng mở từ dưới; màn hình rộng mở ở giữa. Nút xác nhận giữ ở cuối bảng và nội dung dài cuộn riêng.
+- **Điện thoại ngang/màn hình thấp**: cuộn cả vùng pha chế để tới danh sách và nút thao tác. Nút **Toàn màn hình** dùng khi trình duyệt hỗ trợ.
+- Khi mất mạng, thao tác bị khóa. Kết nối lại sẽ tự lấy dữ liệu mới. Nếu món đã đổi trên thiết bị khác, kiểm tra lại số lượng rồi thao tác; hệ thống không tự gửi lại lệnh cũ.
+
+### 🕒 5. Lịch Sử Pha Chế
+
+1. Nhấn **Lịch sử** trên KDS để mở `/kds/history`. Mặc định tra cứu hôm nay, theo thời điểm cập nhật gần nhất (giờ Việt Nam).
+2. Chọn **Từ ngày / Đến ngày**, trạng thái **Đã xong / Đã phục vụ / Đã hủy** hoặc tất cả lịch sử; nhập tên món, tên bàn hoặc `#mã đơn` nếu cần. Nhấn **Lọc lịch sử**.
+3. Chọn số dòng mỗi trang (20/50/100), dùng **Trang trước / Trang sau**. **Hôm nay** đặt lại bộ lọc về ngày hiện tại.
+4. Đây là màn tra cứu, không có nút nhận, hoàn thành hay hủy. Dòng món đang pha dở vẫn nằm ở hàng đợi; trạng thái phục vụ cập nhật từ màn Order.
+5. Nhấn **Quay lại pha chế** để nhận đơn mới. Lịch sử pha chế khác với **Lịch sử đơn** (`/history`) dành cho quản lý/thu ngân tra cứu hóa đơn.
 
 ---
 
@@ -182,8 +202,10 @@ Khi hết nguyên liệu / không làm được món:
 
 1. Xem tất cả bàn bi-a, đồng hồ realtime, tiền tạm tính.
 2. **`Bắt đầu`**: mở phiên chơi.
+   Trong lúc gửi lệnh và đồng bộ dữ liệu, chỉ nút của bàn đang thao tác bị khóa. Các bàn khác vẫn bắt đầu/kết thúc độc lập; không bấm lặp để tạo nhiều phiên trên cùng một bàn. Nếu có lỗi, bàn được mở khóa để thử lại sau khi đồng bộ.
 3. **`Gọi nước`**: sang màn Order của bàn đó để order đồ uống.
 4. **`Kết thúc`**: chốt giờ, xác nhận tiền phiên chơi.
+   Sau khi chốt, đồng hồ dừng. Nút **Bắt đầu phiên mới** cần xác nhận riêng nếu khách tiếp tục chơi, tránh chạm lặp làm mở phiên ngoài ý muốn.
 
 ### 🔗 2. Liên Kết Với Hóa Đơn
 
@@ -223,8 +245,8 @@ Khi hết nguyên liệu / không làm được món:
 
 Trên màn Order, khối **Món đã gửi bếp**:
 
-- Badge trạng thái: Chờ làm / Đang làm / Đã xong…
-- **`Ra món`**: xác nhận đã bưng món đó ra bàn.
+- Badge trạng thái: Đã nhận / Đã xong (dữ liệu cũ) / Đã phục vụ…
+- **`Đã giao N`**: xác nhận đã bưng đủ số món của dòng đó ra bàn. **Đã giao tất cả** áp dụng cho các dòng chưa giao đang hiển thị. Không cần chờ pha chế bấm xong trên KDS.
 - **`Ra tất cả`**: xác nhận bưng hết các món chưa ra.
 
 ### ❌ 4. Hủy 1 Món (Hết Hàng / Khách Đổi Món)

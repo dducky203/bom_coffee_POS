@@ -1,5 +1,4 @@
 import * as React from "react"
-import { Coffee } from "lucide-react"
 import { cn } from "../lib/utils"
 
 // Standalone animated spinner
@@ -22,19 +21,15 @@ export function Spinner({ size = "md", className }) {
   )
 }
 
-// Full page or container loading screen with coffee pulse animation
+// Calm loading state that does not compete with POS alerts.
 export function LoadingPage({ text = "Đang tải dữ liệu...", className }) {
   return (
     <div className={cn("flex flex-col items-center justify-center p-12 space-y-4 min-h-[300px] w-full", className)}>
-      <div className="relative flex items-center justify-center">
-        <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-brand-600 to-brand-700 text-white flex items-center justify-center shadow-lg shadow-brand-600/30 animate-bounce">
-          <Coffee size={30} />
-        </div>
-        <div className="absolute inset-0 rounded-2xl bg-brand-500/20 animate-ping" />
-      </div>
+      <Skeleton className="w-36 h-16" />
+      <Skeleton className="w-64 max-w-full h-4" />
       <div className="flex items-center gap-2.5">
         <Spinner size="sm" />
-        <span className="text-sm font-bold text-brand-700 dark:text-brand-300 animate-pulse">{text}</span>
+        <span role="status" className="text-sm font-semibold text-brand-700 dark:text-brand-300">{text}</span>
       </div>
     </div>
   )

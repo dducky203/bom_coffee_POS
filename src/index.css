@@ -4,6 +4,27 @@
 @tailwind components;
 @tailwind utilities;
 
+.app-shell {
+  padding-top: env(safe-area-inset-top);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+.app-navigation { width: 100%; min-width: 0; }
+@media (min-width: 768px) { .app-navigation { width: 5rem; flex: 0 0 5rem; } }
+@media (min-width: 1024px) { .app-navigation[data-expanded="true"] { width: 16rem; flex-basis: 16rem; } }
+@media (max-width: 767px) {
+  .app-navigation {
+    height: calc(68px + env(safe-area-inset-bottom));
+    padding-bottom: max(0.25rem, env(safe-area-inset-bottom));
+  }
+}
+
+/* Keep the queue reachable in phone landscape and when viewport height shrinks. */
+@media (max-height: 600px) {
+  .kds-page { display: block; overflow-y: auto; overscroll-behavior-y: contain; }
+  .kds-queue { overflow: visible; margin-top: 0.75rem; }
+}
+
 @layer base {
   :root {
     /* Bom Coffee - Warm Artisan Coffee Palette (Light Mode) */
@@ -19,6 +40,10 @@
     --brand-850: 52 34 25;     /* #342219: Very dark coffee text */
     --brand-900: 38 24 17;     /* #261811: Deepest espresso text */
     --brand-950: 24 15 10;     /* #180f0a: Deepest dark tone */
+    --pos-success: 4 120 87;
+    --pos-warning: 146 64 14;
+    --pos-error: 185 28 28;
+    --pos-info: 29 78 216;
   }
 
   .dark {
@@ -35,6 +60,10 @@
     --brand-850: 24 24 28;     /* #18181c: Intermediate surface (KDS, cart sheet) */
     --brand-900: 18 18 21;     /* #121215: Sleek dark obsidian page background */
     --brand-950: 11 11 13;     /* #0b0b0d: Deepest backdrop & modal overlay */
+    --pos-success: 110 231 183;
+    --pos-warning: 252 211 77;
+    --pos-error: 252 165 165;
+    --pos-info: 147 197 253;
   }
 
   body {
@@ -43,6 +72,33 @@
   
   .dark body {
     @apply bg-brand-900 text-brand-50;
+  }
+
+  :where(button, a, input, select, textarea):focus-visible {
+    outline: 2px solid rgb(var(--brand-600));
+    outline-offset: 2px;
+  }
+
+  :where(button, input, select, textarea):disabled {
+    cursor: not-allowed;
+  }
+
+  main table {
+    border-collapse: separate;
+    border-spacing: 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  main table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: rgb(var(--brand-50));
+  }
+
+  .dark main table thead th { background: rgb(var(--brand-800)); }
+  .dark main table :is(.text-brand-900, .text-brand-800, .text-brand-700) {
+    color: rgb(var(--brand-200));
   }
 }
 
@@ -57,6 +113,11 @@
 }
 
 @layer utilities {
+  .pos-touch { @apply min-h-11 min-w-11 touch-manipulation; }
+  .pos-status-success { color: rgb(var(--pos-success)); }
+  .pos-status-warning { color: rgb(var(--pos-warning)); }
+  .pos-status-error { color: rgb(var(--pos-error)); }
+  .pos-status-info { color: rgb(var(--pos-info)); }
   .glass-panel {
     @apply bg-white/70 backdrop-blur-md border border-white/20 shadow-soft dark:bg-brand-800/70 dark:border-brand-700/50;
   }
@@ -89,6 +150,15 @@
     text-align: left;
     margin: 0;
     padding: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
   }
 }
 

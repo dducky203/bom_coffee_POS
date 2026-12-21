@@ -8,4 +8,5 @@ import java.util.List;
 
 public interface PaymentService {
     List<Payment> checkout(Long orderId, CheckoutRequest request, User cashier);
+    List<Payment> prepay(Long orderId, CheckoutRequest request, User cashier);
 }

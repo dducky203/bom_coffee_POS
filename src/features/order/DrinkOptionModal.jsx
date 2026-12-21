@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react'
 import { Modal } from '../../shared/components/Modal'
 import { Button } from '../../shared/components/Button'
+import { Select } from '../../shared/components/Select'
 import { formatCurrency } from '../../shared/lib/utils'
-import { PERCENT_OPTIONS, defaultDrinkOptions, extraPriceOf, selectedToppings } from '../../shared/lib/drinkOptions'
+import { DRINK_SIZE_OPTIONS, DRINK_TEMPERATURE_OPTIONS, PERCENT_OPTIONS, defaultDrinkOptions, extraPriceOf, selectedToppings } from '../../shared/lib/drinkOptions'
 import { Snowflake, Sparkles, Check, ShoppingBag, FileText, Coffee } from 'lucide-react'
 
 function ChipGroup({ label, icon: Icon, value, onChange }) {
@@ -40,6 +41,10 @@ export function DrinkOptionModal({ product, toppings, onClose, onAdd }) {
   const isOtherCategory = String(product.category?.name || '').trim().toLowerCase() === 'khác'
   const [options, setOptions] = useState(() => {
     const base = defaultDrinkOptions(toppings)
+    if (!hasDrinkOptions || isOtherCategory) {
+      base.size = ''
+      base.temperature = ''
+    }
     // Danh mục "Khác" không chọn topping
     if (String(product.category?.name || '').trim().toLowerCase() === 'khác') {
       return { ...base, toppingIds: [] }
@@ -71,7 +76,7 @@ export function DrinkOptionModal({ product, toppings, onClose, onAdd }) {
       subtitle={product.name}
       className="max-w-lg"
       footer={
-        <div className="flex items-center justify-between w-full">
+        <div className="flex flex-wrap items-center justify-between gap-3 w-full">
           <div>
             <span className="text-[10px] font-bold uppercase tracking-wider text-brand-400 block">TỔNG ĐƠN MÓN</span>
             <span className="text-xl font-black text-brand-900 dark:text-brand-50">
@@ -138,6 +143,21 @@ export function DrinkOptionModal({ product, toppings, onClose, onAdd }) {
         )}
 
         {/* Toppings — ẩn với danh mục "Khác" */}
+        {hasDrinkOptions && !isOtherCategory && <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="min-w-0 space-y-1">
+              <p className="text-sm font-semibold text-brand-700 dark:text-brand-200">Size</p>
+              <Select aria-label="Size đồ uống" value={options.size} options={DRINK_SIZE_OPTIONS}
+                onChange={size => setOptions(prev => ({ ...prev, size }))} />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <p className="text-sm font-semibold text-brand-700 dark:text-brand-200">Nóng / lạnh</p>
+              <Select aria-label="Nóng / lạnh" value={options.temperature} options={DRINK_TEMPERATURE_OPTIONS}
+                onChange={temperature => setOptions(prev => ({ ...prev, temperature }))} />
+            </div>
+          </div>
+          <p className="text-xs text-brand-500">Không bắt buộc · Size mặc định L, có thể bỏ chọn.</p>
+        </div>}
         {!isOtherCategory && (
           <div className="space-y-2">
             <div className="flex items-center justify-between">

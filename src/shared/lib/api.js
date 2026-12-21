@@ -61,7 +61,8 @@ export function getValidToken() {
 }
 
 export const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'https://bom-coffee-pos.onrender.com/api/v1',
+  // baseURL: import.meta.env.VITE_API_URL || 'https://bom-coffee-pos.onrender.com/api/v1',
+  baseURL: 'http://localhost:8080/api/v1',
 })
 
 api.interceptors.request.use((config) => {
@@ -179,6 +180,7 @@ export const productApi = {
 }
 
 export const orderApi = {
+  updateQuantity: (orderId, itemId, quantity, expectedVersion) => api.patch(`/orders/${orderId}/items/${itemId}/quantity`, { quantity, expectedVersion }),
   listOpen: () => api.get('/orders'),
   get: (id) => api.get(`/orders/${id}`),
   getByTable: (tableId) => api.get(`/orders/table/${tableId}`),
@@ -186,7 +188,7 @@ export const orderApi = {
   submit: (payload) => api.post('/orders/submit', payload),
   addItem: (orderId, payload) => api.post(`/orders/${orderId}/items`, payload),
   /** Hủy 1 món đã gửi bếp (hết hàng / đổi món) */
-  cancelItem: (orderId, itemId) => api.post(`/orders/${orderId}/items/${itemId}/cancel`),
+  cancelItem: (orderId, itemId, expectedVersion) => api.post(`/orders/${orderId}/items/${itemId}/cancel`, null, { params: { expectedVersion } }),
   removeItem: (orderId, itemId) => api.post(`/orders/${orderId}/items/${itemId}/cancel`),
   /** Hủy cả đơn OPEN (khách về) */
   cancelOrder: (orderId) => api.post(`/orders/${orderId}/cancel`),
@@ -194,10 +196,12 @@ export const orderApi = {
 }
 
 export const kdsApi = {
-  queue: (all = false) => api.get('/kds/queue', { params: all ? { all: true } : {} }),
+  prepare: (action, items) => api.patch('/kds/preparation', { action, items }),
+  queue: () => api.get('/kds/queue'),
+  history: params => api.get('/kds/history', { params }),
   updateStatus: (itemId, status) => api.patch(`/kds/items/${itemId}/status`, { status }),
   updateStatuses: (itemIds, status) =>
-    Promise.all(itemIds.map(id => api.patch(`/kds/items/${id}/status`, { status }))),
+    api.patch('/kds/items/status', { itemIds, status }),
 }
 
 export const billiardApi = {

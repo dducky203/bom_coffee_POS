@@ -141,7 +141,7 @@ export function TablesAdminPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-brand-900">Quản lý bàn</h1>
+          <h1 className="text-2xl font-bold text-brand-900 dark:text-brand-50">Quản lý bàn</h1>
           <p className="text-brand-500">Thêm, sửa, ẩn bàn nước / bi-a và bàn mang về</p>
         </div>
         <Button onClick={openCreate}>
@@ -158,39 +158,40 @@ export function TablesAdminPage() {
 
       {error && !form && !confirmHide && <p className="text-red-600 text-sm">{error}</p>}
 
-      <div className="bg-white rounded-xl border border-brand-200 p-4 flex flex-col lg:flex-row gap-3">
+      <div className="bg-white dark:bg-brand-800 rounded-xl border border-brand-200 dark:border-brand-700 p-4 flex flex-col lg:flex-row gap-3">
         <div className="relative flex-1">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-brand-400" />
           <input
             className={`${inputClass} pl-9`}
+            aria-label="Tìm theo tên bàn, khu vực"
             placeholder="Tìm theo tên bàn, khu vực..."
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
           />
         </div>
-        <select className={`${inputClass} lg:w-44`} value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+        <select aria-label="Lọc loại bàn" className={`${inputClass} lg:w-44`} value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
           <option value="">Tất cả loại</option>
           {TYPE_OPTIONS.map(opt => (
             <option key={opt.value} value={opt.value}>{opt.label}</option>
           ))}
         </select>
-        <select className={`${inputClass} lg:w-44`} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+        <select aria-label="Lọc trạng thái bàn" className={`${inputClass} lg:w-44`} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
           <option value="">Tất cả trạng thái</option>
           <option value="active">Đang hiện</option>
           <option value="inactive">Đã ẩn</option>
         </select>
       </div>
 
-      <div className="bg-white rounded-xl border border-brand-200 overflow-hidden">
+      <div className="bg-white dark:bg-brand-800 rounded-xl border border-brand-200 dark:border-brand-700 overflow-hidden">
         {isLoading && <p className="p-4 text-brand-500 text-sm">Đang tải...</p>}
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+        <div className="max-h-[65dvh] overflow-auto custom-scrollbar">
+          <table className="w-full min-w-[760px] text-sm">
             <thead className="bg-brand-50 text-brand-600">
               <tr>
                 <th className="text-left font-medium px-4 py-3">Tên bàn</th>
                 <th className="text-left font-medium px-4 py-3">Loại</th>
                 <th className="text-left font-medium px-4 py-3">Khu vực</th>
-                <th className="text-left font-medium px-4 py-3">Sức chứa</th>
+                <th className="text-right font-medium px-4 py-3">Sức chứa</th>
                 <th className="text-left font-medium px-4 py-3">Trạng thái sàn</th>
                 <th className="text-left font-medium px-4 py-3">Hiển thị</th>
                 <th className="px-4 py-3" />
@@ -216,7 +217,7 @@ export function TablesAdminPage() {
                     </span>
                   </td>
                   <td className="px-4 py-3 text-brand-600">{table.zone?.name || '—'}</td>
-                  <td className="px-4 py-3 text-brand-600">{table.capacity ?? 0}</td>
+                  <td className="px-4 py-3 text-right tabular-nums text-brand-600">{table.capacity ?? 0}</td>
                   <td className="px-4 py-3">
                     <Badge variant={table.status === 'SERVING' ? 'warning' : table.status === 'RESERVED' ? 'warning' : 'default'}>
                       {STATUS_LABEL[table.status] || table.status}
@@ -229,14 +230,16 @@ export function TablesAdminPage() {
                   </td>
                   <td className="px-4 py-3 text-right whitespace-nowrap">
                     <button
-                      className="p-2 text-brand-600 hover:bg-brand-50 rounded-lg"
+                      aria-label={`Sửa bàn ${table.name}`}
+                      className="pos-touch inline-flex items-center justify-center text-brand-600 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-brand-700 rounded-lg"
                       title="Sửa"
                       onClick={() => openEdit(table)}
                     >
                       <Pencil size={16} />
                     </button>
                     <button
-                      className="p-2 text-red-500 hover:bg-red-50 rounded-lg disabled:opacity-40"
+                      aria-label={`Ẩn bàn ${table.name}`}
+                      className="pos-touch inline-flex items-center justify-center text-red-600 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950 rounded-lg disabled:opacity-40"
                       title="Ẩn bàn"
                       disabled={table.active === false || table.status === 'SERVING'}
                       onClick={() => {
