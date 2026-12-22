@@ -7,6 +7,7 @@ import { DashboardStats } from './components/DashboardStats'
 import { RevenueChart } from './components/RevenueChart'
 import { PaymentMethodsChart } from './components/PaymentMethodsChart'
 import { TopProductsTable } from './components/TopProductsTable'
+import { QrOrderingStats } from './components/QrOrderingStats'
 import { formatCurrency } from '../../shared/lib/utils'
 import { reportApi, historyApi } from '../../shared/lib/api'
 import { 
@@ -474,6 +475,7 @@ export function DashboardPage() {
         formatCurrency={formatCurrency}
         COLOR_PALETTE={COLOR_PALETTE}
       />
+      <QrOrderingStats from={from} to={to} />
     </div>
   )
 }

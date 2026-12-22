@@ -105,7 +105,7 @@ export function BilliardPage() {
 
         <Button
           variant="outline"
-          onClick={() => navigate('/billiard-pricing')}
+          onClick={() => navigate('/dashboard/pricing')}
           className="rounded-xl h-10 px-3.5 text-xs font-semibold border-brand-200 dark:border-brand-700 text-brand-700 dark:text-brand-300 hover:bg-brand-50"
         >
           <Settings2 size={15} className="mr-1.5" /> Bảng giá giờ Bi-a
@@ -212,7 +212,7 @@ export function BilliardPage() {
                       <Button
                         type="button"
                         variant="outline"
-                        onClick={() => navigate(`/order/${table.id}`)}
+                        onClick={() => navigate(`/dashboard/staff/order/${table.id}`)}
                         className="h-11 gap-1.5 text-xs font-semibold rounded-xl border-brand-200 text-brand-700 hover:bg-brand-50"
                       >
                         <Coffee size={15} /> Gọi nước

@@ -144,7 +144,7 @@ export function OrderPage() {
       await queryClient.invalidateQueries({ queryKey: ['billiard-current', numericTableId] })
       await queryClient.invalidateQueries({ queryKey: ['tables'] })
       if (payNow) {
-        navigate('/')
+        navigate('/dashboard')
       }
     },
     onError: (err) => setError(err.message),
@@ -171,7 +171,8 @@ export function OrderPage() {
       await queryClient.invalidateQueries({ queryKey: ['billiard-sessions'] })
       await queryClient.invalidateQueries({ queryKey: ['kds-queue'] })
       await queryClient.invalidateQueries({ queryKey: ['kds-history'] })
-      navigate('/')
+      await refreshAfterReturningTable()
+      navigate('/dashboard')
     },
     onError: (err) => setError(err.message),
   })
@@ -181,6 +182,11 @@ export function OrderPage() {
     await queryClient.invalidateQueries({ queryKey: ['order-by-table', numericTableId] })
     await queryClient.invalidateQueries({ queryKey: ['tables'] })
   }
+
+  const refreshAfterReturningTable = () => Promise.all(
+    [['order-by-table', numericTableId], ['qr-requests'], ['qr-help'], ['qr-active-sessions'], ['qr-history']]
+      .map(queryKey => queryClient.invalidateQueries({ queryKey })),
+  )
 
   const startBilliard = useMutation({
     mutationFn: () => billiardApi.start(numericTableId),
@@ -256,7 +262,8 @@ export function OrderPage() {
       await queryClient.invalidateQueries({ queryKey: ['tables'] })
       await queryClient.invalidateQueries({ queryKey: ['kds-queue'] })
       await queryClient.invalidateQueries({ queryKey: ['billiard-current', numericTableId] })
-      navigate('/')
+      await refreshAfterReturningTable()
+      navigate('/dashboard')
     },
     onError: (err) => setError(err.message),
   })
@@ -458,13 +465,13 @@ export function OrderPage() {
               disabled={cancelWholeOrder.isPending}
               onClick={() => cancelWholeOrder.mutate()}
             >
-              {cancelWholeOrder.isPending ? 'Đang hủy...' : 'Xác nhận hủy đơn'}
+              {cancelWholeOrder.isPending ? 'Đang hủy...' : 'Hủy đơn & trả bàn'}
             </Button>
           </div>
         }
       >
         <div className="space-y-2 text-sm text-brand-700 dark:text-brand-200">
-          <p>Toàn bộ món chưa thanh toán sẽ bị hủy, bàn <span className="font-bold">{table?.name}</span> sẽ trống lại.</p>
+          <p>Món trong đơn và yêu cầu QR còn chờ sẽ bị hủy. Phiên QR sẽ đóng và bàn <span className="font-bold">{table?.name}</span> sẽ trống lại.</p>
           {isBilliard && (
             <p className="text-amber-700 dark:text-amber-300 font-medium">
               Phiên bi-a đang chơi (nếu có) sẽ kết thúc và không tính tiền.

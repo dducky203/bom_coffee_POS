@@ -1,15 +1,16 @@
-import React, { Suspense, useEffect, useState } from 'react'
+import React, { Suspense, useEffect, useRef, useState } from 'react'
 import { Outlet, Navigate, Link, useLocation } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { useAuthStore } from './store'
-import { getValidToken } from '../shared/lib/api'
+import { getValidToken, qrApi } from '../shared/lib/api'
 import { prefetchCatalog } from '../shared/lib/queries'
 import { useOrderRealtime } from '../shared/lib/useOrderRealtime'
 import { LoadingPage } from '../shared/components/Loading'
 import { 
   LogOut, LayoutGrid, Coffee, Clock, PieChart, CupSoda, 
   CircleDollarSign, FileText, Users, Sun, Moon, Sparkles, Shield,
-  MoreHorizontal, X, Table2, PanelLeftClose, PanelLeftOpen
+  MoreHorizontal, X, Table2, PanelLeftClose, PanelLeftOpen, QrCode
 } from 'lucide-react'
 
 const ROLE_DISPLAY = {
@@ -25,6 +26,16 @@ export function Layout() {
   const location = useLocation()
   const queryClient = useQueryClient()
   const realtimeConnected = useOrderRealtime(Boolean(user))
+  const { data: qrRequests = [] } = useQuery({ queryKey: ['qr-requests'], queryFn: qrApi.requests, enabled: Boolean(user && ['ADMIN', 'WAITER', 'CASHIER'].includes(user.role)), refetchInterval: 20000 })
+  const { data: qrSettings } = useQuery({ queryKey: ['qr-settings'], queryFn: qrApi.settings, enabled: Boolean(user && ['ADMIN', 'WAITER', 'CASHIER'].includes(user.role)) })
+  const knownQrRequests = useRef(null)
+  useEffect(() => {
+    const ids = new Set(qrRequests.map(request => request.id))
+    if (knownQrRequests.current && [...ids].some(id => !knownQrRequests.current.has(id)) && qrSettings?.sound_enabled) {
+      new Audio('/sounds/tinhtinh.mp3').play().catch(() => {})
+    }
+    knownQrRequests.current = ids
+  }, [qrRequests, qrSettings?.sound_enabled])
 
   useEffect(() => {
     if (user) prefetchCatalog(queryClient)
@@ -61,20 +72,21 @@ export function Layout() {
     {
       title: 'BÁN HÀNG & PHỤC VỤ',
       items: [
-        { path: '/', label: 'Sơ đồ bàn', icon: LayoutGrid, roles: ['ADMIN', 'WAITER', 'CASHIER'] },
-        { path: '/kds', label: 'Pha chế (KDS)', icon: Coffee, roles: ['ADMIN', 'BARTENDER', 'WAITER', 'CASHIER'] },
-        { path: '/billiard', label: 'Giờ Bi-a', icon: Clock, roles: ['ADMIN', 'WAITER', 'CASHIER'] },
-        { path: '/history', label: 'Lịch sử đơn', icon: FileText, roles: ['ADMIN', 'CASHIER'] },
+        { path: '/dashboard', label: 'Sơ đồ bàn', icon: LayoutGrid, roles: ['ADMIN', 'WAITER', 'CASHIER'] },
+        { path: '/dashboard/kds', label: 'Pha chế (KDS)', icon: Coffee, roles: ['ADMIN', 'BARTENDER', 'WAITER', 'CASHIER'] },
+        { path: '/dashboard/qr-inbox', label: `Đơn khách tự gọi${qrRequests.length ? ` (${qrRequests.length})` : ''}`, icon: QrCode, roles: ['ADMIN', 'WAITER', 'CASHIER'] },
+        { path: '/dashboard/billiard', label: 'Giờ Bi-a', icon: Clock, roles: ['ADMIN', 'WAITER', 'CASHIER'] },
+        { path: '/dashboard/history', label: 'Lịch sử đơn', icon: FileText, roles: ['ADMIN', 'CASHIER'] },
       ]
     },
     {
       title: 'QUẢN LÝ & BÁO CÁO',
       items: [
-        { path: '/dashboard', label: 'Báo cáo doanh thu', icon: PieChart, roles: ['ADMIN'] },
-        { path: '/menu', label: 'Món & giá bán', icon: CupSoda, roles: ['ADMIN'] },
-        { path: '/tables', label: 'Quản lý bàn', icon: Table2, roles: ['ADMIN'] },
-        { path: '/pricing', label: 'Giá bàn Bi-a', icon: CircleDollarSign, roles: ['ADMIN'] },
-        { path: '/staff', label: 'Quản lý nhân viên', icon: Users, roles: ['ADMIN'] },
+        { path: '/dashboard/reports', label: 'Báo cáo doanh thu', icon: PieChart, roles: ['ADMIN'] },
+        { path: '/dashboard/menu', label: 'Món & giá bán', icon: CupSoda, roles: ['ADMIN'] },
+        { path: '/dashboard/tables', label: 'Quản lý bàn', icon: Table2, roles: ['ADMIN'] },
+        { path: '/dashboard/pricing', label: 'Giá bàn Bi-a', icon: CircleDollarSign, roles: ['ADMIN'] },
+        { path: '/dashboard/staff', label: 'Quản lý nhân viên', icon: Users, roles: ['ADMIN'] },
       ]
     }
   ]
@@ -88,7 +100,7 @@ export function Layout() {
   const allVisibleNavs = filteredCategories.flatMap(cat => cat.items)
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false)
 
-  const primaryPaths = ['/', '/kds', '/history']
+  const primaryPaths = ['/dashboard', '/dashboard/kds', '/dashboard/history']
   const primaryNavItems = allVisibleNavs.filter(item => primaryPaths.includes(item.path))
   const secondaryNavItems = allVisibleNavs.filter(item => !primaryPaths.includes(item.path))
   const isSecondaryActive = secondaryNavItems.some(item => location.pathname.startsWith(item.path))
@@ -131,7 +143,7 @@ export function Layout() {
       </header>
 
       {/* Sidebar (Desktop) & Bottom Navigation Bar (Mobile) */}
-      <aside data-expanded={sidebarExpanded} className="app-navigation order-last md:order-first h-[68px] md:h-auto bg-white dark:bg-brand-900 border-t md:border-t-0 md:border-r border-brand-200/60 dark:border-brand-800/80 flex md:flex-col items-center md:items-stretch justify-between py-1 md:py-4 px-2 md:px-3 transition-[width] duration-200 shrink-0 z-50 shadow-lg md:shadow-none print-hidden">
+      <aside data-expanded={sidebarExpanded} className="app-navigation order-last md:order-first h-[68px] md:h-auto bg-white dark:bg-brand-900 border-t md:border-t-0 md:border-r border-brand-200/60 dark:border-brand-800/80 flex md:flex-col items-center md:items-stretch justify-between py-1 md:py-4 px-2 md:px-3 lg:transition-[width] lg:duration-200 shrink-0 z-50 shadow-lg md:shadow-none print-hidden">
         
         {/* Desktop Brand Logo Header */}
         <div className={`hidden md:flex items-center justify-center ${sidebarExpanded ? 'lg:justify-start lg:px-2' : 'lg:flex-col lg:justify-center'} mb-4 shrink-0 min-h-11`}>
@@ -182,8 +194,8 @@ export function Layout() {
                 </p>
                 <div className="space-y-1">
                   {cat.items.map(item => {
-                    const isActive = item.path === '/'
-                      ? location.pathname === '/'
+                    const isActive = item.path === '/dashboard'
+                      ? location.pathname === '/dashboard'
                       : location.pathname.startsWith(item.path)
                     
                     return (
@@ -309,7 +321,7 @@ export function Layout() {
 
       {/* Main Content Viewport */}
       <main className="flex-1 min-w-0 min-h-0 overflow-hidden flex flex-col relative">
-        <div className={`flex-1 ${location.pathname.startsWith('/kds') ? 'p-2 sm:p-3 md:p-4 overflow-hidden flex flex-col min-h-0' : location.pathname.startsWith('/order/') ? 'p-3 sm:p-4 overflow-hidden flex flex-col min-h-0' : 'p-3 sm:p-4 lg:p-6 overflow-y-auto custom-scrollbar'}`}>
+        <div className={`flex-1 ${location.pathname.startsWith('/dashboard/kds') ? 'p-2 sm:p-3 md:p-4 overflow-hidden flex flex-col min-h-0' : location.pathname.startsWith('/dashboard/staff/order/') ? 'p-3 sm:p-4 overflow-hidden flex flex-col min-h-0' : 'p-3 sm:p-4 lg:p-6 overflow-y-auto custom-scrollbar'}`}>
           <Suspense fallback={<LoadingPage text="Đang mở màn hình..." />}>
             <Outlet context={{ realtimeConnected }} />
           </Suspense>

@@ -9,6 +9,7 @@ import com.bomcoffee.pos.product.entity.Product;
 import com.bomcoffee.pos.product.repository.ProductRepository;
 import com.bomcoffee.pos.product.service.ProductService;
 import com.bomcoffee.pos.upload.CloudinaryService;
+import com.bomcoffee.pos.notification.NotificationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,6 +24,7 @@ public class ProductServiceImpl implements ProductService {
     private final ProductRepository productRepository;
     private final CategoryRepository categoryRepository;
     private final CloudinaryService cloudinaryService;
+    private final NotificationService notifications;
 
     @Override
     public List<Product> getAllProducts(Long categoryId, boolean includeInactive) {
@@ -57,9 +59,12 @@ public class ProductServiceImpl implements ProductService {
                 .imageUrl(req.getImageUrl())
                 .basePrice(req.getBasePrice())
                 .active(req.getActive() == null || req.getActive())
+                .soldOut(Boolean.TRUE.equals(req.getSoldOut()))
                 .hasDrinkOptions(req.getHasDrinkOptions() == null || req.getHasDrinkOptions())
                 .build();
-        return productRepository.save(product);
+        Product saved = productRepository.save(product);
+        notifications.broadcastQrMenuUpdate();
+        return saved;
     }
 
     @Override
@@ -86,8 +91,11 @@ public class ProductServiceImpl implements ProductService {
 
         if (req.getDescription() != null) product.setDescription(req.getDescription());
         if (req.getActive() != null) product.setActive(req.getActive());
+        if (req.getSoldOut() != null) product.setSoldOut(req.getSoldOut());
         if (req.getHasDrinkOptions() != null) product.setHasDrinkOptions(req.getHasDrinkOptions());
-        return productRepository.save(product);
+        Product saved = productRepository.save(product);
+        notifications.broadcastQrMenuUpdate();
+        return saved;
     }
 
     @Override
@@ -96,5 +104,6 @@ public class ProductServiceImpl implements ProductService {
                 .orElseThrow(() -> new ResourceNotFoundException("Product", id));
         product.setActive(false);
         productRepository.save(product);
+        notifications.broadcastQrMenuUpdate();
     }
 }

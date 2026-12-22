@@ -106,6 +106,9 @@ public class OrderItem {
     @Column(name = "updated_by", length = 100)
     private String updatedBy;
 
+    @Column(name = "source", nullable = false, length = 24)
+    private String source = "STAFF";
+
     @CreationTimestamp
     private LocalDateTime createdAt;
 

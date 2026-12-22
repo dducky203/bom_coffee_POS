@@ -55,6 +55,11 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/auth/**").permitAll()
                         .requestMatchers("/ws/**").permitAll()
                         .requestMatchers("/api/v1/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/tables/public/qr/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/tables/public/table/**").permitAll()
+                        .requestMatchers("/api/v1/public/qr/**").permitAll()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/qr/settings").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/qr/**").hasAnyRole("ADMIN", "WAITER", "CASHIER")
                         // Admin-only endpoints
                         .requestMatchers(HttpMethod.POST, "/api/v1/products/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/products/**").hasRole("ADMIN")

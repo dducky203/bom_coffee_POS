@@ -21,6 +21,7 @@ const emptyProduct = {
   imageUrl: '',
   originalImageUrl: '',
   active: true,
+  soldOut: false,
   hasDrinkOptions: true,
 }
 
@@ -122,6 +123,7 @@ export function MenuPage() {
         description: payload.description,
         imageUrl: imageUrl ? imageUrl : '',
         active: payload.active,
+        soldOut: payload.soldOut,
         hasDrinkOptions: payload.hasDrinkOptions,
       }
       return payload.id
@@ -219,6 +221,7 @@ export function MenuPage() {
       imageUrl: productForm.imageUrl?.trim() || '',
       originalImageUrl: productForm.originalImageUrl || '',
       active: productForm.active,
+      soldOut: productForm.soldOut,
       hasDrinkOptions: productForm.hasDrinkOptions,
     })
   }
@@ -360,10 +363,10 @@ export function MenuPage() {
                     </td>
                     <td className="px-4 py-3">
                       <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${product.active
-                          ? 'bg-green-100 dark:bg-green-950/60 text-green-700 dark:text-green-300'
+                          ? product.soldOut ? 'bg-amber-100 text-amber-800' : 'bg-green-100 dark:bg-green-950/60 text-green-700 dark:text-green-300'
                           : 'bg-gray-100 dark:bg-brand-800 text-gray-500 dark:text-brand-400'
                         }`}>
-                        {product.active ? 'Đang bán' : 'Tạm ẩn'}
+                        {product.active ? product.soldOut ? 'Hết món' : 'Đang bán' : 'Tạm ẩn'}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
@@ -382,6 +385,7 @@ export function MenuPage() {
                             imageUrl: product.imageUrl || '',
                             originalImageUrl: product.imageUrl || '',
                             active: product.active,
+                            soldOut: Boolean(product.soldOut),
                             hasDrinkOptions: product.hasDrinkOptions !== false,
                           })
                         }}
@@ -550,6 +554,12 @@ export function MenuPage() {
                 onChange={(checked) => setProductForm({ ...productForm, active: checked })}
                 label="Đang kinh doanh món này"
                 description="Cho phép chọn món này trên thực đơn POS"
+              />
+              <Toggle
+                checked={productForm.soldOut}
+                onChange={(checked) => setProductForm({ ...productForm, soldOut: checked })}
+                label="Tạm hết món"
+                description="Khách QR sẽ thấy hết món và không thể gửi yêu cầu mới"
               />
               <Toggle
                 checked={productForm.hasDrinkOptions}

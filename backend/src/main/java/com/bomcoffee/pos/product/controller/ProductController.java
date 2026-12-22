@@ -58,6 +58,7 @@ public class ProductController {
         private String imageUrl;
         private BigDecimal basePrice;
         private Boolean active;
+        private Boolean soldOut;
         private Boolean hasDrinkOptions;
     }
 }

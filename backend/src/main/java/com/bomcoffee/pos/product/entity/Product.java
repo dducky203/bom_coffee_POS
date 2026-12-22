@@ -37,6 +37,8 @@ public class Product {
 
     @Column(name = "is_active")
     private boolean active = true;
+    @Column(name = "sold_out", nullable = false)
+    private boolean soldOut = false;
 
     @Column(name = "track_inventory")
     private boolean trackInventory = false;

@@ -16,7 +16,7 @@ export function ForbiddenPage() {
   const user = useAuthStore(state => state.user)
   const logout = useAuthStore(state => state.logout)
 
-  const defaultHome = user?.role === 'BARTENDER' ? '/kds' : '/'
+  const defaultHome = user?.role === 'BARTENDER' ? '/dashboard/kds' : '/dashboard'
 
   return (
     <div className="min-h-[80vh] flex flex-col items-center justify-center p-4 text-center">

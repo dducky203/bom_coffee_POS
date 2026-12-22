@@ -40,6 +40,13 @@ public class RestaurantTable {
     @Builder.Default
     private Boolean active = true;
 
+    @Column(name = "qr_token", unique = true, length = 64)
+    private String qrToken;
+
+    @Column(name = "qr_enabled", nullable = false)
+    @Builder.Default
+    private Boolean qrEnabled = true;
+
     @CreationTimestamp
     private LocalDateTime createdAt;
 

@@ -8,7 +8,7 @@ export function OrderHeader({ table, customerName, cartItemCount, isDesktopCartV
     <div className="flex items-center justify-between gap-4 mb-4 shrink-0 pt-2 lg:pt-0">
       <div className="flex items-center gap-3">
         <button
-          onClick={() => navigate('/')}
+          onClick={() => navigate('/dashboard')}
           className="p-2 hover:bg-brand-100 dark:hover:bg-brand-800 rounded-xl text-brand-600 dark:text-brand-300 transition-colors"
           title="Quay lại danh sách bàn"
         >

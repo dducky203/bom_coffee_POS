@@ -6,6 +6,7 @@ import com.bomcoffee.pos.product.controller.ToppingController.ToppingRequest;
 import com.bomcoffee.pos.product.entity.Topping;
 import com.bomcoffee.pos.product.repository.ToppingRepository;
 import com.bomcoffee.pos.product.service.ToppingService;
+import com.bomcoffee.pos.notification.NotificationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,6 +20,7 @@ import java.util.List;
 public class ToppingServiceImpl implements ToppingService {
 
     private final ToppingRepository toppingRepository;
+    private final NotificationService notifications;
 
     @Override
     public List<Topping> getAll(boolean includeInactive) {
@@ -37,7 +39,9 @@ public class ToppingServiceImpl implements ToppingService {
                 .active(request.getActive() == null || request.getActive())
                 .sortOrder(request.getSortOrder() != null ? request.getSortOrder() : 0)
                 .build();
-        return toppingRepository.save(topping);
+        Topping saved = toppingRepository.save(topping);
+        notifications.broadcastQrMenuUpdate();
+        return saved;
     }
 
     @Override
@@ -50,7 +54,9 @@ public class ToppingServiceImpl implements ToppingService {
         if (request.getDefaultTopping() != null) topping.setDefaultTopping(request.getDefaultTopping());
         if (request.getActive() != null) topping.setActive(request.getActive());
         if (request.getSortOrder() != null) topping.setSortOrder(request.getSortOrder());
-        return toppingRepository.save(topping);
+        Topping saved = toppingRepository.save(topping);
+        notifications.broadcastQrMenuUpdate();
+        return saved;
     }
 
     @Override
@@ -59,6 +65,7 @@ public class ToppingServiceImpl implements ToppingService {
                 .orElseThrow(() -> new ResourceNotFoundException("Topping", id));
         topping.setActive(false);
         toppingRepository.save(topping);
+        notifications.broadcastQrMenuUpdate();
     }
 
     private void validate(ToppingRequest request) {

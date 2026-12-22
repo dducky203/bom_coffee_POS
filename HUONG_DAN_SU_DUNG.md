@@ -147,9 +147,11 @@ Màn hình KDS (`/kds`) dành cho quầy pha chế (và các role được phép
 
 ### 🔊 1. Thông Báo Giọng Nói & Âm Thanh
 
-- Khi có thêm món, màn hình tự nhận và hiện thông báo. Nếu bật âm thanh, phát chuông và đọc số lượng, ví dụ: *"Có thêm 3 món cần pha chế"*.
-- **Bật/Tắt âm thanh**: nút loa ở góc trên phải; lựa chọn được lưu trên thiết bị. Lần đầu cần chạm nút để trình duyệt cho phép phát âm.
-- Món chờ quá lâu có viền và nhãn cảnh báo. Mở **Tùy chọn → Cảnh báo sau** để chọn 1–120 phút (mặc định 10 phút). Không có nhắc giọng nói định kỳ.
+- Khi có món mới, màn hình tự nhận và hiện thông báo. Nếu bật âm thanh, KDS phát chuông rồi đọc tên bàn, số lượng, tên món và ghi chú pha chế của từng đơn mới.
+- **Bật/Tắt âm thanh**: nút loa ở góc trên phải; lựa chọn được lưu trên thiết bị. Nếu trình duyệt chặn âm thanh tự phát, chạm vào màn KDS một lần để cho phép phát âm.
+- Nếu 3 phút không có đơn mới và KDS vẫn còn món cần làm, hệ thống phát chuông rồi đọc lại toàn bộ hàng đợi theo thứ tự đơn/bàn, gồm số lượng, tên món và ghi chú. Lời nhắc lặp lại sau mỗi 3 phút không có đơn mới; đơn mới đặt lại thời gian chờ. Tắt âm thanh sẽ tắt cả lời nhắc.
+- Món chờ quá lâu có viền và nhãn cảnh báo. Mở **Tùy chọn → Cảnh báo sau** để chọn 1–120 phút (mặc định 10 phút).
+- Thời gian gọi món trên KDS hiển thị theo giờ Việt Nam; món vừa gửi bắt đầu ở 0–1 phút chờ, không cộng lệch 7 giờ từ mốc UTC của cơ sở dữ liệu.
 
 ### 📋 2. Xử Lý Đơn
 
@@ -323,7 +325,7 @@ Nhấn **`Xem`** → **Chi tiết đơn** (`/history/:id`):
 
 ## 8. QUY TRÌNH 6: BÁO CÁO DOANH THU & BIỂU ĐỒ THỐNG KÊ
 
-Dành cho **ADMIN** tại **Báo cáo doanh thu** (`/dashboard`).
+Dành cho **ADMIN** tại **Báo cáo doanh thu** (`/dashboard/reports`).
 
 ### 📅 1. Chọn Khoảng Thời Gian
 
@@ -407,3 +409,16 @@ Dành cho **ADMIN**.
    - Icon **`✕`** = hủy **1 món** (hết hàng / đổi món) → bàn vẫn phục vụ, order món khác được.
    - Menu **`⋯` → Hủy cả đơn** = khách về / bỏ đơn → bàn trống, đơn lưu **Đã hủy**.
 6. **Hard refresh (Ctrl+F5)** nếu giao diện / âm thanh không cập nhật sau khi triển khai phiên bản mới.
+
+# Gọi món bằng QR
+
+1. Quản trị vào **Quản lý bàn**, chọn **Mã QR** để xem, in, sao chép đường dẫn, tắt hoặc tạo lại mã của từng bàn.
+2. Nhân viên mở **Đơn khách tự gọi**, chọn bàn để mở phiên QR cho lượt khách hiện tại. Thao tác này tạo đơn đang mở nếu bàn chưa có đơn. Đọc mã PIN 6 số hiện trên màn hình cho khách tại bàn; nếu mở lại phiên cũ mà PIN không hiện, dùng **Tạo lại PIN**.
+3. Khách quét QR bằng điện thoại, nhập PIN rồi chọn món và gửi yêu cầu. Khách có thể sửa tùy chọn/ghi chú trong giỏ, tăng giảm số lượng hoặc xóa toàn bộ. Món chờ duyệt chưa tính vào hóa đơn hoặc chuyển xuống pha chế. Sau 5 lần nhập PIN sai, bàn tạm khóa trong 2 phút.
+4. Nhân viên vào **Đơn khách tự gọi** để xác nhận toàn bộ, bỏ chọn các dòng không phục vụ để xác nhận một phần, hoặc từ chối và nhập lý do. Bàn có yêu cầu QR chờ duyệt được đánh dấu vàng trên **Sơ đồ bàn**; chạm vào bàn sẽ mở danh sách duyệt. Sau khi xác nhận, món được thêm vào đơn hiện tại của bàn và chuyển KDS theo nghiệp vụ sẵn có.
+5. Khách xem giá, tổng hóa đơn, trạng thái từng món và số lượng đã pha/đã phục vụ trong mục **Đã gọi**. Mục **Hỗ trợ** cho phép gọi nhân viên, xin hủy món, gửi yêu cầu khác hoặc yêu cầu thanh toán. Nhân viên bấm **Tiếp nhận**, sau đó **Đã xử lý**; khách thấy trạng thái mới trên điện thoại.
+6. Nhân viên thanh toán trong POS. Yêu cầu món đang chờ phải được xử lý trước khi chốt tiền. Thanh toán thành công sẽ đóng phiên QR; khách cũ không thể gửi thêm. Có thể **Mở gọi món** nếu khách chưa thanh toán, hoặc **Đóng phiên QR** thủ công khi cần.
+7. Quản trị cấu hình chế độ duyệt, âm báo, quyền gọi thêm/xem tổng/gọi nhân viên/yêu cầu thanh toán, giới hạn món và giá trị, giãn cách gửi yêu cầu, thời hạn token ở đầu trang **Đơn khách tự gọi**. Mặc định duyệt thủ công. Quản trị có thể đánh dấu món **Tạm hết món** trong **Món & giá bán**.
+8. Lịch sử yêu cầu QR có bộ lọc bàn, ngày, trạng thái và phân trang trong **Đơn khách tự gọi**. **Báo cáo doanh thu** hiển thị tỷ lệ đơn dùng QR, thời gian duyệt/pha chế và doanh thu theo nguồn; doanh thu chỉ tính hóa đơn đã thanh toán.
+
+Trước khi in QR, bắt buộc đặt `VITE_PUBLIC_ORDER_URL` thành địa chỉ HTTPS công khai của frontend. Cấu hình `VITE_API_URL`, `VITE_WS_URL` và các biến backend theo [.env.example](.env.example). Frontend và backend phải truy cập được từ điện thoại khách qua Wi-Fi và mạng di động. Cập nhật database qua Flyway V6–V15 trước khi dùng QR; xem [runbook triển khai](docs/QR_SELF_ORDERING_RUNBOOK.md).

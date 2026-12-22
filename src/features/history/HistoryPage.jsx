@@ -304,7 +304,7 @@ export function HistoryPage() {
                     return (
                       <tr
                         key={order.id}
-                        onClick={() => navigate(`/history/${order.id}`)}
+                        onClick={() => navigate(`/dashboard/history/${order.id}`)}
                         className="hover:bg-brand-50/80 dark:hover:bg-brand-800/60 cursor-pointer transition-colors"
                       >
                         <td className="px-4 py-3 text-sm font-mono text-brand-900">
@@ -341,7 +341,7 @@ export function HistoryPage() {
                           <Badge className={status.color}>{status.label}</Badge>
                         </td>
                         <td className="px-4 py-3 text-center">
-                          <Button size="sm" variant="outline" onClick={() => navigate(`/history/${order.id}`)}>
+                          <Button size="sm" variant="outline" onClick={() => navigate(`/dashboard/history/${order.id}`)}>
                             Xem
                           </Button>
                         </td>

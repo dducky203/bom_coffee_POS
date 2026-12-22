@@ -29,10 +29,25 @@ export function tableNameOf(item) {
   return item.order?.table?.name || `Mang về · Đơn #${item.order?.id}`
 }
 
-// Java LocalDateTime values are shop-local, regardless of the device's time zone.
+export function pendingAnnouncementGroups(items) {
+  const groups = new Map()
+  for (const item of [...workingItems(items)].sort((a, b) => itemTime(a) - itemTime(b) || a.id - b.id)) {
+    const remaining = quantities(item).PENDING + quantities(item).IN_PROGRESS
+    if (remaining <= 0) continue
+    const key = item.order?.id ?? `line-${item.id}`
+    if (!groups.has(key)) groups.set(key, { tableName: tableNameOf(item), items: [] })
+    groups.get(key).items.push({ ...item, quantity: remaining })
+  }
+  return [...groups.values()]
+}
+
+// Order-item DATETIME values from the database are UTC without an offset.
+// Interpret them as UTC before displaying or comparing with the device clock.
 export function itemTime(item) {
   const value = item.createdAt || item.order?.createdAt
-  return value ? Date.parse(/[zZ]|[+-]\d\d:\d\d$/.test(value) ? value : `${value}+07:00`) : 0
+  if (!value) return 0
+  const normalized = String(value).trim().replace(' ', 'T')
+  return Date.parse(/(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(normalized) ? normalized : `${normalized}Z`)
 }
 
 export function recipeKey(item) {

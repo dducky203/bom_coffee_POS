@@ -4,6 +4,8 @@ import com.bomcoffee.pos.common.response.ApiResponse;
 import com.bomcoffee.pos.table.entity.RestaurantTable;
 import com.bomcoffee.pos.table.entity.Zone;
 import com.bomcoffee.pos.table.service.TableService;
+import com.bomcoffee.pos.common.enums.TableStatus;
+import com.bomcoffee.pos.common.enums.TableType;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -39,6 +41,34 @@ public class TableController {
         return ResponseEntity.ok(ApiResponse.success(tableService.getTableById(id)));
     }
 
+    @GetMapping("/public/qr/{token}")
+    public ResponseEntity<ApiResponse<PublicQrTable>> resolveQr(@PathVariable String token) {
+        RestaurantTable table = tableService.getTableByQrToken(token);
+        return ResponseEntity.ok(ApiResponse.success(new PublicQrTable(table.getId(), table.getName(), table.getType(), table.getStatus(), table.getQrToken())));
+    }
+
+    /** Public table slug used by printed QR links: /table-1, /table-2, ... . */
+    @GetMapping("/public/table/{id}")
+    public ResponseEntity<ApiResponse<PublicQrTable>> resolveTableSlug(@PathVariable Long id) {
+        RestaurantTable table = tableService.getTableById(id);
+        if (!table.isActive() || Boolean.FALSE.equals(table.getQrEnabled())) {
+            throw new com.bomcoffee.pos.common.exception.BusinessException("Mã QR của bàn đang tạm ngừng hoạt động", "QR_DISABLED");
+        }
+        return ResponseEntity.ok(ApiResponse.success(new PublicQrTable(table.getId(), table.getName(), table.getType(), table.getStatus(), table.getQrToken())));
+    }
+
+    @PostMapping("/{id}/qr/regenerate")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<RestaurantTable>> regenerateQr(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(tableService.regenerateQrToken(id), "Đã tạo mã QR mới"));
+    }
+
+    @PatchMapping("/{id}/qr")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<RestaurantTable>> setQrEnabled(@PathVariable Long id, @RequestBody QrEnabledRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(tableService.setQrEnabled(id, request.isEnabled()), "Đã cập nhật trạng thái QR"));
+    }
+
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<RestaurantTable>> create(@Valid @RequestBody TableRequest req) {
@@ -67,6 +97,12 @@ public class TableController {
         RestaurantTable table = tableService.updateTableStatus(id, body);
         return ResponseEntity.ok(ApiResponse.success(table, "Cập nhật trạng thái bàn thành công"));
     }
+
+    @Data
+    public static class QrEnabledRequest { private boolean enabled; }
+
+    @lombok.Value
+    public static class PublicQrTable { Long id; String name; TableType type; TableStatus status; String qrToken; }
 
     @Data
     public static class TableRequest {

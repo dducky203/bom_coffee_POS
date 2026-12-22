@@ -6,11 +6,12 @@ import { kdsApi } from '../../shared/lib/api'
 import { Button } from '../../shared/components/Button'
 import { CountBadges } from './PreparationCard'
 import { itemTime, quantities, recipeLabel, STATUS_LABELS, tableNameOf } from './preparation'
+import { formatTimeMinute, todayInputDate } from '../../shared/lib/utils'
 
-const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+const today = () => todayInputDate()
 const defaults = () => ({ from: today(), to: today(), status: '', keyword: '', page: 0, size: 20 })
 const field = 'min-h-11 min-w-0 w-full px-3 rounded-xl border border-brand-200 dark:border-brand-700 bg-white dark:bg-brand-800 text-base'
-const formatTime = value => value ? new Date(itemTime({ createdAt: value })).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : '—'
+const formatTime = value => formatTimeMinute(itemTime({ createdAt: value }))
 
 export function KdsHistoryPage() {
   const [filters, setFilters] = useState(defaults)
@@ -26,7 +27,7 @@ export function KdsHistoryPage() {
       <div><h1 className="text-xl sm:text-2xl font-bold">Lịch sử pha chế</h1>
         <p className="text-sm text-brand-500 mt-1">Tra cứu món đã xong, đã phục vụ và đã hủy.</p>
       </div>
-      <Link to="/kds" className="min-h-11 px-3 rounded-xl border border-brand-200 dark:border-brand-700 flex items-center gap-2 text-sm font-bold"><ArrowLeft size={18} />Quay lại pha chế</Link>
+      <Link to="/dashboard/kds" className="min-h-11 px-3 rounded-xl border border-brand-200 dark:border-brand-700 flex items-center gap-2 text-sm font-bold"><ArrowLeft size={18} />Quay lại pha chế</Link>
     </header>
     <form className="rounded-2xl border border-brand-200 dark:border-brand-700 bg-white dark:bg-brand-900 p-3 sm:p-4 space-y-3"
       onSubmit={event => { event.preventDefault(); if (validDates) setParams({ ...filters, keyword: filters.keyword.trim(), page: 0 }) }}>

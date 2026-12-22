@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useOutletContext } from 'react-router-dom'
-import { Coffee, Maximize2, Volume2, VolumeX, RefreshCw, SlidersHorizontal, History } from 'lucide-react'
+import { Coffee, History, Maximize2, RefreshCw, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
+import { Link, useOutletContext } from 'react-router-dom'
+import { Button } from '../../shared/components/Button'
+import { ConfirmModal } from '../../shared/components/ConfirmModal'
+import { Skeleton } from '../../shared/components/Loading'
 import { kdsApi } from '../../shared/lib/api'
 import { audioService } from '../../shared/lib/audioService'
-import { Button } from '../../shared/components/Button'
-import { Skeleton } from '../../shared/components/Loading'
-import { ConfirmModal } from '../../shared/components/ConfirmModal'
 import { PreparationCard } from './PreparationCard'
-import { groupPreparation, quantities, recipeKey, tableNameOf, workingItems } from './preparation'
+import { groupPreparation, pendingAnnouncementGroups, quantities, recipeKey, tableNameOf, workingItems } from './preparation'
+
+const REMINDER_INTERVAL_MS = 3 * 60 * 1000
 
 export function KdsPage() {
   const queryClient = useQueryClient()
@@ -27,12 +29,24 @@ export function KdsPage() {
   const [online, setOnline] = useState(navigator.onLine)
   const [cancel, setCancel] = useState(null)
   const previous = useRef(null)
+  const nextReminderAt = useRef(Date.now() + REMINDER_INTERVAL_MS)
   const actionLock = useRef(false)
   const { data: queue = [], isLoading, isFetching, error, refetch, dataUpdatedAt } = useQuery({
     queryKey: ['kds-queue'], queryFn: () => kdsApi.queue(), select: workingItems,
     refetchInterval: realtimeConnected ? 20000 : 5000,
     refetchIntervalInBackground: true, refetchOnReconnect: 'always', refetchOnWindowFocus: true,
   })
+  useEffect(() => {
+    audioService.setKdsActive(true)
+    const onInteraction = () => audioService.unlock()
+    window.addEventListener('pointerdown', onInteraction, { once: true })
+    window.addEventListener('keydown', onInteraction, { once: true })
+    return () => {
+      window.removeEventListener('pointerdown', onInteraction)
+      window.removeEventListener('keydown', onInteraction)
+      audioService.setKdsActive(false)
+    }
+  }, [])
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 10000)
     const sync = () => setOnline(navigator.onLine)
@@ -55,23 +69,37 @@ export function KdsPage() {
     if (!dataUpdatedAt) return
     if (previous.current) {
       let added = 0
+      const newByOrder = new Map()
       const changes = []
       for (const item of queue) {
         const old = previous.current.get(item.id)
-        added += old ? Math.max(0, item.quantity - old.quantity) : quantities(item).PENDING + quantities(item).IN_PROGRESS
+        const increase = old ? Math.max(0, item.quantity - old.quantity) : quantities(item).PENDING + quantities(item).IN_PROGRESS
+        added += increase
+        if (increase > 0) {
+          const key = item.order?.id ?? item.id
+          if (!newByOrder.has(key)) newByOrder.set(key, { tableName: tableNameOf(item), items: [] })
+          newByOrder.get(key).items.push({ ...item, quantity: increase })
+        }
         if (old && (old.startedQuantity > 0 || ['IN_PROGRESS', 'DONE', 'SERVED'].includes(old.status)) &&
           ((item.status === 'CANCELLED' && old.status !== 'CANCELLED') || item.quantity !== old.quantity || recipeKey(item) !== recipeKey(old))) {
           changes.push(`${tableNameOf(item)} · Đơn #${item.order?.id}: ${item.product?.name}`)
         }
       }
       if (added) {
+        nextReminderAt.current = Date.now() + REMINDER_INTERVAL_MS
         toast.success(`Đã nhận thêm ${added} món`)
-        if (sound) audioService.speakText(`Có thêm ${added} món cần pha chế`, { playAlert: true })
+        if (sound) for (const order of newByOrder.values()) audioService.announceNewOrder(order)
       }
       if (changes.length) toast.error(`Lưu ý: món đang pha/đã xong vừa được sửa hoặc hủy.\n${changes.join('\n')}`, { duration: 12000 })
     }
     previous.current = new Map(queue.map(item => [item.id, item]))
   }, [queue, dataUpdatedAt, sound])
+  useEffect(() => {
+    if (!sound || !online || error || !queue.length || Date.now() < nextReminderAt.current) return
+    if (audioService.announcePendingQueue(pendingAnnouncementGroups(queue))) {
+      nextReminderAt.current = Date.now() + REMINDER_INTERVAL_MS
+    }
+  }, [now, queue, sound, online, error])
 
   const mutation = useMutation({
     mutationFn: ({ action, items }) => kdsApi.prepare(action, items),
@@ -98,7 +126,7 @@ export function KdsPage() {
   const toggleSound = () => {
     audioService.unlock()
     audioService.setSoundEnabled(!sound)
-    if (!sound) audioService.speakText('Đã bật âm thanh pha chế')
+    if (!sound) audioService.speakText('Đã bật tự động đọc đơn')
     else audioService.stop()
     setSound(!sound)
   }

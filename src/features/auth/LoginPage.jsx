@@ -19,7 +19,7 @@ export function LoginPage() {
     setLoading(true)
     try {
       const user = await login(username, password)
-      navigate(user.role === 'BARTENDER' ? '/kds' : '/')
+      navigate(user.role === 'BARTENDER' ? '/dashboard/kds' : '/dashboard')
     } catch (err) {
       setError(err.message)
     } finally {

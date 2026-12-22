@@ -16,4 +16,5 @@ public interface TableRepository extends JpaRepository<RestaurantTable, Long> {
     Optional<RestaurantTable> findByNameIgnoreCase(String name);
     boolean existsByNameIgnoreCase(String name);
     boolean existsByNameIgnoreCaseAndIdNot(String name, Long id);
+    Optional<RestaurantTable> findByQrToken(String qrToken);
 }

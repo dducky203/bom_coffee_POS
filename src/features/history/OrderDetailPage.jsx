@@ -85,7 +85,7 @@ export function OrderDetailPage() {
     return (
       <div className="flex flex-col items-center justify-center h-96 gap-4">
         <p className="text-brand-500 font-medium">Không tìm thấy đơn hàng</p>
-        <Button onClick={() => navigate('/history')} className="rounded-xl">
+        <Button onClick={() => navigate('/dashboard/history')} className="rounded-xl">
           Quay lại danh sách
         </Button>
       </div>
@@ -120,7 +120,7 @@ export function OrderDetailPage() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => navigate('/history')}
+              onClick={() => navigate('/dashboard/history')}
               className="gap-1.5 shrink-0 rounded-xl"
             >
               <ChevronLeft size={18} />
@@ -163,7 +163,7 @@ export function OrderDetailPage() {
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => navigate(`/history/${order.previousOrder.id}`)}
+              onClick={() => navigate(`/dashboard/history/${order.previousOrder.id}`)}
                 className="rounded-xl shrink-0"
               >
                 Xem đơn trước đó

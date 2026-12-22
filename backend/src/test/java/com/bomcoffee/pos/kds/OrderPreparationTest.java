@@ -19,6 +19,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import java.math.BigDecimal;
 import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -34,6 +35,7 @@ class OrderPreparationTest {
     @Mock NotificationService notifications;
     @Mock PaymentService payments;
     @Mock BilliardSessionRepository billiard;
+    @Mock JdbcTemplate jdbc;
     @InjectMocks OrderServiceImpl service;
 
     private OrderItem existing(OrderItemStatus status) {
@@ -87,6 +89,7 @@ class OrderPreparationTest {
 
     @Test void payNowUsesPrepaymentInsteadOfTableReturnCheckout() {
         var existing = existing(OrderItemStatus.IN_PROGRESS);
+        when(jdbc.queryForList("SELECT id FROM restaurant_tables WHERE id=? FOR UPDATE", 1L)).thenReturn(List.of(Map.of("id", 1L)));
         when(orders.findByTableIdAndStatusWithItems(1L, OrderStatus.OPEN)).thenReturn(Optional.of(existing.getOrder()));
         existing.getProduct().setBasePrice(BigDecimal.TEN);
         when(products.findByIdIn(any())).thenReturn(List.of(existing.getProduct()));

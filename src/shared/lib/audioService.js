@@ -33,7 +33,6 @@ function stopCurrentAudio() {
     currentAudio = null
   }
   const finish = currentFinish
-  currentFinish = null
   finish?.()
 }
 
@@ -101,22 +100,23 @@ function splitVietnameseChunks(text, maxLen = 170) {
 }
 
 function playAudioUrl(url, { playbackRate = 1 } = {}) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const audio = new Audio(url)
     audio.playbackRate = playbackRate
     currentAudio = audio
-    const done = () => {
+    const done = (error) => {
       if (currentFinish !== done) return
       currentFinish = null
       if (currentAudio === audio) currentAudio = null
       audio.onended = null
       audio.onerror = null
-      resolve()
+      if (error) reject(error)
+      else resolve()
     }
     currentFinish = done
-    audio.onended = done
-    audio.onerror = done
-    audio.play().catch(done)
+    audio.onended = () => done()
+    audio.onerror = () => done(new Error('audio-playback-error'))
+    audio.play().catch(error => done(error))
   })
 }
 
@@ -205,7 +205,7 @@ async function drain() {
 function enqueue(text, { playAlert = false, replaceReminders = false } = {}) {
   if (!kdsActive || !text || typeof window === 'undefined' || !getSoundEnabled()) return
   aborted = false
-  if (replaceReminders) {
+  if (replaceReminders || playAlert) {
     for (let i = queue.length - 1; i >= 0; i -= 1) {
       if (queue[i].kind === 'reminder') queue.splice(i, 1)
     }
@@ -232,10 +232,10 @@ function announceNewOrder({ tableName, itemCount, items } = {}) {
 }
 
 function announcePendingQueue(groups = []) {
-  if (!groups.length) return
-  groups.forEach(group => {
-    enqueue(buildOrderAnnounceText(group, 'pending'), { playAlert: true })
-  })
+  if (!groups.length || draining || queue.length || !kdsActive || !getSoundEnabled()) return false
+  const text = groups.map(group => buildOrderAnnounceText(group, 'pending')).join(' ')
+  enqueue(text, { playAlert: true, replaceReminders: true })
+  return true
 }
 
 function remindPending(orderCount, itemCount) {

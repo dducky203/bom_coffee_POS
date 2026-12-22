@@ -47,6 +47,8 @@ server:
     context-path: /
 
 app:
+  cors:
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:5173,http://127.0.0.1:5173}
   jwt:
     secret: ${JWT_SECRET:bom-coffee-pos-super-secret-key-2024-change-in-production}
     expiration-ms: 86400000       # 1 day

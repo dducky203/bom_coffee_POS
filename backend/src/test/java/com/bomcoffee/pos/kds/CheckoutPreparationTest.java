@@ -12,6 +12,9 @@ import com.bomcoffee.pos.payment.controller.PaymentController.*;
 import com.bomcoffee.pos.payment.repository.PaymentRepository;
 import com.bomcoffee.pos.payment.service.impl.PaymentServiceImpl;
 import com.bomcoffee.pos.product.entity.Product;
+import com.bomcoffee.pos.qr.QrSessionLifecycleRepository;
+import com.bomcoffee.pos.qr.QrSessionLifecycleService;
+import com.bomcoffee.pos.qr.TableSession;
 import com.bomcoffee.pos.table.entity.RestaurantTable;
 import com.bomcoffee.pos.table.repository.TableRepository;
 import jakarta.persistence.EntityManager;
@@ -20,6 +23,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,7 +41,7 @@ import static org.junit.jupiter.api.Assertions.*;
         "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect",
         "spring.jpa.hibernate.ddl-auto=create-drop", "spring.flyway.enabled=false"
 })
-@Import({PaymentServiceImpl.class, KdsServiceImpl.class})
+@Import({PaymentServiceImpl.class, KdsServiceImpl.class, QrSessionLifecycleRepository.class, QrSessionLifecycleService.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class CheckoutPreparationTest {
     @Autowired EntityManager em;
@@ -49,6 +53,7 @@ class CheckoutPreparationTest {
     @Autowired TableRepository tables;
     @Autowired PaymentServiceImpl service;
     @Autowired KdsServiceImpl kds;
+    @Autowired JdbcTemplate db;
     @MockBean BilliardService billiard;
     @MockBean NotificationService notifications;
 
@@ -117,6 +122,35 @@ class CheckoutPreparationTest {
         new TransactionTemplate(manager).executeWithoutResult(tx -> items.findById(cancelledId).orElseThrow().setStatus(OrderItemStatus.CANCELLED));
         assertEquals(0, service.checkout(cancelledOrder.getId(), request("20"), null).get(0).getAmount().signum());
         assertTrue(logs.findByOrderItemIdOrderByChangedAtDesc(cancelledId).isEmpty());
+    }
+
+    @Test void returningTableClosesQrSessionAndRejectsPendingRequestsWithoutChargingThem() {
+        var order = seed(2, 2);
+        Long sessionId = new TransactionTemplate(manager).execute(tx -> {
+            var session = new TableSession();
+            session.setTableId(order.getTable().getId());
+            session.setOrderId(order.getId());
+            session.setAccessToken("e".repeat(64));
+            session.setStatus("PAYMENT_REQUESTED");
+            em.persist(session);
+            em.flush();
+            db.update("""
+                    INSERT INTO qr_order_requests(session_id,idempotency_key,status,items_json,estimated_total)
+                    VALUES (?, 'checkout-request', 'PENDING', '[]', 500)
+                    """, session.getId());
+            db.update("""
+                    INSERT INTO qr_service_requests(session_id,type,status) VALUES (?, 'PAYMENT', 'PENDING')
+                    """, session.getId());
+            return session.getId();
+        });
+
+        var result = service.checkout(order.getId(), request("20"), null);
+
+        assertEquals(0, result.getFirst().getAmount().compareTo(new BigDecimal("20")));
+        assertEquals(TableStatus.EMPTY, tables.findById(order.getTable().getId()).orElseThrow().getStatus());
+        assertEquals("CLOSED", db.queryForObject("SELECT status FROM table_sessions WHERE id=?", String.class, sessionId));
+        assertEquals("REJECTED", db.queryForObject("SELECT status FROM qr_order_requests WHERE session_id=?", String.class, sessionId));
+        assertEquals("COMPLETED", db.queryForObject("SELECT status FROM qr_service_requests WHERE session_id=?", String.class, sessionId));
     }
 
     @Test void prepaymentKeepsAllDrinksInKitchenAndChargesOriginalAmount() {

@@ -89,7 +89,7 @@ export function OrderCart({
                             className="w-full min-h-11 flex items-center gap-2 px-3 py-2 text-left text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors disabled:opacity-50"
                           >
                             <Ban size={14} />
-                            Hủy cả đơn
+                            Hủy đơn & trả bàn
                           </button>
                         </div>
                       </>

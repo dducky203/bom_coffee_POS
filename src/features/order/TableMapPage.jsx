@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { tablesQuery } from '../../shared/lib/queries'
 import { Coffee, ShoppingBag, Search } from 'lucide-react'
 import { Skeleton } from '../../shared/components/Loading'
+import { qrApi } from '../../shared/lib/api'
 
 const TAKEAWAY_NAME = 'Mang về'
 
@@ -18,6 +19,11 @@ export function TableMapPage() {
   const [search, setSearch] = useState('')
   const navigate = useNavigate()
   const { data: tables = [], isLoading, error, refetch } = useQuery(tablesQuery)
+  const { data: qrRequests = [] } = useQuery({ queryKey: ['qr-requests'], queryFn: qrApi.requests, refetchInterval: 10000 })
+  const qrPendingByTable = useMemo(() => qrRequests.reduce((counts, request) => {
+    counts[request.table_id] = (counts[request.table_id] || 0) + 1
+    return counts
+  }, {}), [qrRequests])
 
   const takeawayTable = useMemo(
     () => tables.find(isTakeawayTable),
@@ -122,7 +128,7 @@ export function TableMapPage() {
         {showTakeaway && (
           <button
             type="button"
-            onClick={() => navigate(`/order/${takeawayTable.id}`)}
+            onClick={() => navigate(`/dashboard/staff/order/${takeawayTable.id}`)}
             className={`flex flex-col min-h-32 rounded-xl p-4 transition-colors duration-200 text-left border shadow-sm hover:shadow-md touch-manipulation ${
               takeawayTable.status === 'SERVING'
                 ? 'bg-emerald-600 border-emerald-700 text-white hover:bg-emerald-700'
@@ -166,13 +172,16 @@ export function TableMapPage() {
           const isServing = table.status === 'SERVING'
           const isReserved = table.status === 'RESERVED'
           const isBilliard = table.type === 'BILLIARD'
+          const qrPending = qrPendingByTable[table.id] || 0
 
           return (
             <button
               key={table.id}
-              onClick={() => navigate(`/order/${table.id}`)}
+              onClick={() => navigate(qrPending ? '/dashboard/qr-inbox' : `/dashboard/staff/order/${table.id}`)}
               className={`flex flex-col min-h-32 rounded-xl p-4 transition-colors duration-200 text-left border shadow-sm hover:shadow-md touch-manipulation ${
-                isServing
+                qrPending
+                  ? 'bg-amber-50 dark:bg-amber-950 border-amber-500 ring-2 ring-amber-300 text-brand-900 dark:text-brand-50'
+                  : isServing
                   ? 'bg-brand-600 border-brand-700 text-white hover:bg-brand-700'
                   : isReserved
                   ? 'bg-amber-600 border-amber-700 text-white hover:bg-amber-700'
@@ -182,9 +191,10 @@ export function TableMapPage() {
               <div className="flex justify-between items-start w-full mb-auto">
                 <span className="min-w-0">
                   <span className="block font-bold text-base sm:text-lg tracking-tight break-words">{table.name}</span>
-                  {table.zone?.name && <span className={`block text-xs mt-0.5 ${isServing || isReserved ? 'text-white/80' : 'text-brand-500 dark:text-brand-300'}`}>{table.zone.name}</span>}
+                  {qrPending > 0 && <span className="mt-1 inline-block rounded-md bg-amber-600 px-2 py-0.5 text-xs font-bold text-white">{qrPending} yêu cầu QR chờ duyệt</span>}
+                  {table.zone?.name && <span className={`block text-xs mt-0.5 ${(isServing || isReserved) && !qrPending ? 'text-white/80' : 'text-brand-500 dark:text-brand-300'}`}>{table.zone.name}</span>}
                 </span>
-                <span className={isServing ? 'text-white/80' : 'text-brand-400'}>
+                <span className={isServing && !qrPending ? 'text-white/80' : 'text-brand-400'}>
                   {isBilliard ? (
                     <span className="inline-block w-4 h-4 rounded-full bg-zinc-800 text-white text-[10px] font-bold text-center leading-[16px]">8</span>
                   ) : (
@@ -195,14 +205,14 @@ export function TableMapPage() {
 
               <div className="flex justify-between items-end w-full mt-2">
                 <span className={`text-xs px-2 py-0.5 rounded-md font-medium ${
-                  isServing
+                  isServing && !qrPending
                     ? 'bg-black/20 text-white'
                     : 'bg-brand-100/70 dark:bg-brand-700 text-brand-600 dark:text-brand-300'
                 }`}>
                   {table.capacity != null ? `${table.capacity} chỗ` : (isBilliard ? 'Bi-a' : 'Bàn nước')}
                 </span>
                 <span className={`text-xs font-semibold ${
-                  isServing ? 'text-white font-bold' : 'text-brand-500 dark:text-brand-400'
+                  isServing && !qrPending ? 'text-white font-bold' : 'text-brand-500 dark:text-brand-400'
                 }`}>
                   {isServing ? 'Đang phục vụ' : isReserved ? 'Đặt trước' : table.status === 'EMPTY' ? 'Trống' : table.status}
                 </span>

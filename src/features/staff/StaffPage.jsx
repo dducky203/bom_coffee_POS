@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { format } from 'date-fns'
-import { vi } from 'date-fns/locale'
 import { ChevronLeft, ChevronRight, Eye, EyeOff, KeyRound, Lock, Pencil, Plus, Search, Unlock, Users, Phone, Calendar, Shield } from 'lucide-react'
 import { useAuthStore } from '../../app/store'
 import { userApi } from '../../shared/lib/api'
@@ -12,6 +10,7 @@ import { ConfirmModal } from '../../shared/components/ConfirmModal'
 import { Badge } from '../../shared/components/Badge'
 import { Toggle } from '../../shared/components/Toggle'
 import { Select } from '../../shared/components/Select'
+import { formatDateTime } from '../../shared/lib/utils'
 
 const PAGE_SIZES = [10, 20, 50]
 const inputClass = 'w-full h-11 px-4 rounded-xl border border-brand-200 dark:border-brand-700 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none bg-white dark:bg-brand-800 text-brand-900 dark:text-brand-50 text-sm transition-all'
@@ -41,15 +40,6 @@ const emptyForm = {
 
 function roleLabel(role) {
   return ROLE_LABELS[role] || role
-}
-
-function formatDate(value) {
-  if (!value) return '—'
-  try {
-    return format(new Date(value), 'dd/MM/yyyy HH:mm', { locale: vi })
-  } catch {
-    return '—'
-  }
 }
 
 function pageNumbers(current, total) {
@@ -309,7 +299,7 @@ export function StaffPage() {
                 </div>
                 <div className="flex items-center gap-1.5 font-mono">
                   <Calendar size={14} className="text-brand-400 shrink-0" />
-                  <span className="truncate">{formatDate(staff.createdAt)}</span>
+                  <span className="truncate">{formatDateTime(staff.createdAt)}</span>
                 </div>
               </div>
 
@@ -406,7 +396,7 @@ export function StaffPage() {
                         {staff.active ? 'Hoạt động' : 'Đã khóa'}
                       </Badge>
                     </td>
-                    <td className="px-4 py-3.5 text-brand-500 dark:text-brand-400 font-mono whitespace-nowrap">{formatDate(staff.createdAt)}</td>
+                    <td className="px-4 py-3.5 text-brand-500 dark:text-brand-400 font-mono whitespace-nowrap">{formatDateTime(staff.createdAt)}</td>
                     <td className="px-4 py-3.5 text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1">
                         <button

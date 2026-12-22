@@ -1,0 +1,5 @@
+ALTER TABLE table_sessions
+  ADD COLUMN pin_hash VARCHAR(64) NULL,
+  ADD COLUMN pin_salt VARCHAR(64) NULL,
+  ADD COLUMN failed_joins INT NOT NULL DEFAULT 0,
+  ADD COLUMN locked_until DATETIME(6) NULL;

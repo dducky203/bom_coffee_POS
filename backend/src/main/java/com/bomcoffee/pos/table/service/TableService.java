@@ -10,6 +10,9 @@ import java.util.Map;
 public interface TableService {
     List<RestaurantTable> getAllTables(boolean includeInactive);
     RestaurantTable getTableById(Long id);
+    RestaurantTable getTableByQrToken(String token);
+    RestaurantTable regenerateQrToken(Long id);
+    RestaurantTable setQrEnabled(Long id, boolean enabled);
     RestaurantTable createTable(TableRequest request);
     RestaurantTable updateTable(Long id, TableRequest request);
     void deactivateTable(Long id);

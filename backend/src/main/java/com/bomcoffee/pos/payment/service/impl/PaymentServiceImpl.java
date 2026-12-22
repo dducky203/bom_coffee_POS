@@ -20,6 +20,7 @@ import com.bomcoffee.pos.payment.controller.PaymentController.PaymentDetail;
 import com.bomcoffee.pos.payment.entity.Payment;
 import com.bomcoffee.pos.payment.repository.PaymentRepository;
 import com.bomcoffee.pos.payment.service.PaymentService;
+import com.bomcoffee.pos.qr.QrSessionLifecycleService;
 import com.bomcoffee.pos.table.entity.RestaurantTable;
 import com.bomcoffee.pos.table.repository.TableRepository;
 import com.bomcoffee.pos.user.entity.User;
@@ -44,6 +45,7 @@ public class PaymentServiceImpl implements PaymentService {
     private final NotificationService notificationService;
     private final OrderItemRepository orderItemRepository;
     private final OrderItemStatusLogRepository statusLogRepository;
+    private final QrSessionLifecycleService qrSessions;
 
     @Override
     public List<Payment> checkout(Long orderId, CheckoutRequest req, User cashier) {
@@ -56,12 +58,17 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     private List<Payment> settle(Long orderId, CheckoutRequest req, User cashier, boolean returningTable) {
+        qrSessions.lockVisitForOrder(orderId);
         Order order = orderRepository.findByIdWithItems(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order", orderId));
         orderRepository.findByIdWithBilliardSessions(orderId);
 
         if (order.getStatus() != OrderStatus.OPEN) {
             throw new BusinessException("Đơn hàng đã được thanh toán hoặc đã hủy", "ORDER_NOT_OPEN");
+        }
+
+        if (!returningTable && qrSessions.hasPendingOrderRequests(orderId)) {
+            throw new BusinessException("Còn yêu cầu gọi món QR chưa xử lý", "QR_REQUEST_PENDING");
         }
 
         if (req.getCustomerName() != null && !req.getCustomerName().isBlank()) {
@@ -126,6 +133,8 @@ public class PaymentServiceImpl implements PaymentService {
         order.setStatus(OrderStatus.COMPLETED);
         order.setClosedAt(paidAt);
         orderRepository.save(order);
+        qrSessions.endVisit(orderId, order.getTable() == null ? null : order.getTable().getId(),
+                cashier == null ? null : cashier.getId(), true);
 
         if (order.getTable() != null) {
             RestaurantTable table = tableRepository.findById(order.getTable().getId())

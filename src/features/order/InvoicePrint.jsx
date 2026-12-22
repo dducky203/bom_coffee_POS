@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react'
-import { billableQuantityOf, formatCurrency, formatTimeOnly, formatPlayDuration, mergeOrderItems } from '../../shared/lib/utils'
+import { billableQuantityOf, formatCurrency, formatDateOnly, formatTimeOnly, formatPlayDuration, mergeOrderItems } from '../../shared/lib/utils'
 import { buildDrinkNote } from '../../shared/lib/drinkOptions'
 
 export function InvoicePrint({ 
@@ -79,7 +79,7 @@ export function InvoicePrint({
       <div className="mb-4 text-[12px] space-y-1">
         <div className="flex justify-between">
           <span>Bàn: <span className="font-bold">{table?.name || 'Mang đi'}</span></span>
-          <span>{formatTimeOnly(printDate)} {printDate.toLocaleDateString('vi-VN')}</span>
+          <span>{formatTimeOnly(printDate)} {formatDateOnly(printDate)}</span>
         </div>
         {orderId && (
           <div className="flex justify-between text-gray-700">

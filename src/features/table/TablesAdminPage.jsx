@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Coffee, LayoutGrid, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { Coffee, Copy, LayoutGrid, Pencil, Plus, Printer, QrCode, RefreshCw, Search, Trash2 } from 'lucide-react'
+import QRCode from 'react-qr-code'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { useAuthStore } from '../../app/store'
 import { tableApi } from '../../shared/lib/api'
 import { Button } from '../../shared/components/Button'
@@ -45,6 +47,7 @@ export function TablesAdminPage() {
   const [statusFilter, setStatusFilter] = useState('')
   const [form, setForm] = useState(null)
   const [confirmHide, setConfirmHide] = useState(null)
+  const [qrTable, setQrTable] = useState(null)
   const [error, setError] = useState('')
 
   const { data: tables = [], isLoading } = useQuery({
@@ -97,6 +100,58 @@ export function TablesAdminPage() {
     onError: (err) => setError(err.message),
   })
 
+  const updateQr = useMutation({
+    mutationFn: ({ id, enabled }) => tableApi.setQrEnabled(id, enabled),
+    onSuccess: (updated) => {
+      setQrTable(updated)
+      queryClient.invalidateQueries({ queryKey: ['tables-admin'] })
+      queryClient.invalidateQueries({ queryKey: ['tables'] })
+    },
+  })
+  const regenerateQr = useMutation({
+    mutationFn: (id) => tableApi.regenerateQr(id),
+    onSuccess: (updated) => {
+      setQrTable(updated)
+      queryClient.invalidateQueries({ queryKey: ['tables-admin'] })
+      queryClient.invalidateQueries({ queryKey: ['tables'] })
+    },
+  })
+  const publicOrderUrl = import.meta.env.VITE_PUBLIC_ORDER_URL?.replace(/\/$/, '')
+  const qrUrl = table => publicOrderUrl && table?.id ? `${publicOrderUrl}/table-${table.id}` : null
+  const svgFor = table => { const svg = renderToStaticMarkup(<QRCode value={qrUrl(table)} size={256} />); return svg.includes('xmlns=') ? svg : svg.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ') }
+  const downloadQr = (table, format) => {
+    if (!qrUrl(table)) return
+    const svg = svgFor(table)
+    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
+    const save = (href, extension) => { const a = document.createElement('a'); a.href = href; a.download = `QR-${table.name}.${extension}`; a.click() }
+    if (format === 'svg') { save(url, 'svg'); setTimeout(() => URL.revokeObjectURL(url), 1000); return }
+    const image = new Image()
+    image.onload = () => { const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 512; const ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 512, 512); ctx.drawImage(image, 0, 0, 512, 512); save(canvas.toDataURL('image/png'), 'png'); URL.revokeObjectURL(url) }
+    image.src = url
+  }
+  const printAllQr = () => {
+    if (!publicOrderUrl) return
+    const popup = window.open('', '_blank', 'width=900,height=700')
+    if (!popup) return
+    popup.document.write('<html><head><title>QR các bàn</title><style>body{font:16px Arial;color:#563d2e}section{display:inline-block;width:45%;text-align:center;padding:20px;box-sizing:border-box;page-break-inside:avoid}svg{width:220px;height:220px}h2{margin:8px}img{width:64px}</style></head><body></body></html>')
+    for (const table of tables.filter(t => t.type === 'DRINK' && t.active !== false && t.qrEnabled !== false && t.qrToken)) { const section = popup.document.createElement('section'); const logo = popup.document.createElement('img'); logo.src = `${window.location.origin}/images/logo.png`; logo.alt = 'Bom Coffee'; section.appendChild(logo); const brand = popup.document.createElement('h2'); brand.textContent = 'Bom Coffee'; section.appendChild(brand); const heading = popup.document.createElement('h2'); heading.textContent = table.name; section.appendChild(heading); const graphic = popup.document.createElement('div'); graphic.innerHTML = svgFor(table); section.appendChild(graphic); const note = popup.document.createElement('p'); note.textContent = 'Quét mã QR để gọi món · Không cần tải ứng dụng'; section.appendChild(note); popup.document.body.appendChild(section) }
+    popup.document.close(); popup.focus(); popup.print()
+  }
+  const printQr = table => {
+    if (!qrUrl(table)) return
+    const popup = window.open('', '_blank', 'width=480,height=620')
+    if (!popup) return
+    popup.document.write('<html><head><title>QR gọi món</title><style>body{font:16px Arial;text-align:center;padding:36px;color:#563d2e}svg{width:260px;height:260px}h1{font-size:28px}img{width:72px}</style></head><body><img id="logo" alt="Bom Coffee"><h2>Bom Coffee</h2><h1 id="table-name"></h1><p>Quét mã QR để gọi món</p><p>Không cần tải ứng dụng</p><div id="qr"></div><p id="qr-url"></p></body></html>')
+    popup.document.getElementById('logo').src = `${window.location.origin}/images/logo.png`
+    const svg = document.querySelector('[data-qr-preview]')?.outerHTML
+    popup.document.getElementById('table-name').textContent = table.name
+    popup.document.getElementById('qr-url').textContent = qrUrl(table)
+    if (svg) popup.document.getElementById('qr').innerHTML = svg
+    popup.document.close()
+    popup.focus()
+    popup.print()
+  }
+
   if (currentUser?.role !== 'ADMIN') {
     return <Navigate to="/" replace />
   }
@@ -144,9 +199,9 @@ export function TablesAdminPage() {
           <h1 className="text-2xl font-bold text-brand-900 dark:text-brand-50">Quản lý bàn</h1>
           <p className="text-brand-500">Thêm, sửa, ẩn bàn nước / bi-a và bàn mang về</p>
         </div>
-        <Button onClick={openCreate}>
+        <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={!publicOrderUrl} onClick={printAllQr}><Printer size={16} className="mr-2" />In QR các bàn</Button><Button onClick={openCreate}>
           <Plus size={16} className="mr-2" /> Thêm bàn
-        </Button>
+        </Button></div>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -194,6 +249,7 @@ export function TablesAdminPage() {
                 <th className="text-right font-medium px-4 py-3">Sức chứa</th>
                 <th className="text-left font-medium px-4 py-3">Trạng thái sàn</th>
                 <th className="text-left font-medium px-4 py-3">Hiển thị</th>
+                <th className="text-left font-medium px-4 py-3">QR gọi món</th>
                 <th className="px-4 py-3" />
               </tr>
             </thead>
@@ -205,6 +261,9 @@ export function TablesAdminPage() {
                     {table.name?.trim().toLowerCase() === 'mang về' && (
                       <p className="text-xs text-emerald-600">Order mang về</p>
                     )}
+                  </td>
+                  <td className="px-4 py-3">
+                    {table.type === 'DRINK' && <Button variant="outline" className="min-h-10 gap-2" onClick={() => setQrTable(table)}><QrCode size={16} />{table.qrEnabled === false ? 'Đang tắt' : 'Mã QR'}</Button>}
                   </td>
                   <td className="px-4 py-3">
                     <span className="inline-flex items-center gap-1.5 text-brand-700">
@@ -254,7 +313,7 @@ export function TablesAdminPage() {
               ))}
               {!isLoading && filtered.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-brand-400">
+                  <td colSpan={8} className="px-4 py-10 text-center text-brand-400">
                     Không tìm thấy bàn phù hợp
                   </td>
                 </tr>
@@ -263,6 +322,22 @@ export function TablesAdminPage() {
           </table>
         </div>
       </div>
+
+      <Modal isOpen={Boolean(qrTable)} onClose={() => setQrTable(null)} title={`QR gọi món · ${qrTable?.name || ''}`}>
+        {qrTable && <div className="space-y-4 text-center">
+          {qrUrl(qrTable) ? <div className="mx-auto w-fit rounded-2xl bg-white p-4 border border-brand-200"><QRCode data-qr-preview value={qrUrl(qrTable)} size={220} /></div> : <p role="alert" className="rounded-xl bg-amber-50 p-3 text-amber-900">Cần cấu hình VITE_PUBLIC_ORDER_URL là địa chỉ HTTPS của trang gọi món trước khi in QR.</p>}
+          <p className="text-sm text-brand-500">Quét mã QR để gọi món · Không cần tải ứng dụng</p>
+          {qrUrl(qrTable) && <div className="break-all rounded-xl bg-brand-50 p-3 text-left text-xs">{qrUrl(qrTable)}</div>}
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="outline" disabled={!qrUrl(qrTable)} className="gap-2" onClick={() => navigator.clipboard.writeText(qrUrl(qrTable))}><Copy size={16} />Sao chép link</Button>
+            <Button variant="outline" disabled={!qrUrl(qrTable)} className="gap-2" onClick={() => printQr(qrTable)}><Printer size={16} />In QR</Button>
+            <Button variant="outline" disabled={!qrUrl(qrTable)} onClick={() => downloadQr(qrTable, 'png')}>Tải PNG</Button>
+            <Button variant="outline" disabled={!qrUrl(qrTable)} onClick={() => downloadQr(qrTable, 'svg')}>Tải SVG</Button>
+            <Button variant="outline" className="gap-2" disabled={regenerateQr.isPending} onClick={() => { if (window.confirm('Tạo mã mới sẽ vô hiệu hóa mã QR cũ. Tiếp tục?')) regenerateQr.mutate(qrTable.id) }}><RefreshCw size={16} />Tạo lại mã</Button>
+            <Button variant={qrTable.qrEnabled === false ? 'default' : 'outline'} onClick={() => updateQr.mutate({ id: qrTable.id, enabled: qrTable.qrEnabled === false })}>{qrTable.qrEnabled === false ? 'Bật QR' : 'Tắt QR'}</Button>
+          </div>
+        </div>}
+      </Modal>
 
       <Modal isOpen={Boolean(form)} onClose={() => { setForm(null); setError('') }} title={form?.id ? 'Sửa bàn' : 'Thêm bàn'}>
         {form && (

@@ -39,7 +39,16 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ApiResponse<Void>> handleBusiness(BusinessException ex) {
         log.warn("Business error: {}", ex.getMessage());
-        return ResponseEntity.badRequest()
+        HttpStatus status = switch (ex.getErrorCode()) {
+            case "INVALID_QR", "QR_REQUEST_MISSING" -> HttpStatus.NOT_FOUND;
+            case "QR_SESSION_INVALID", "QR_TOKEN_EXPIRED", "QR_PIN_INVALID", "QR_PIN_REQUIRED" -> HttpStatus.UNAUTHORIZED;
+            case "QR_PIN_LOCKED", "QR_RATE_LIMIT", "QR_REQUEST_LIMIT" -> HttpStatus.TOO_MANY_REQUESTS;
+            case "QR_SESSION_CLOSED" -> HttpStatus.GONE;
+            case "QR_DISABLED", "QR_HELP_DISABLED", "QR_PAYMENT_DISABLED", "QR_REORDER_DISABLED" -> HttpStatus.FORBIDDEN;
+            case "QR_REQUEST_CLOSED", "QR_PRICE_CHANGED", "QR_IDEMPOTENCY_CONFLICT", "QR_PAYMENT_PENDING" -> HttpStatus.CONFLICT;
+            default -> HttpStatus.BAD_REQUEST;
+        };
+        return ResponseEntity.status(status)
                 .body(ApiResponse.error(ex.getMessage(), ex.getErrorCode()));
     }
 

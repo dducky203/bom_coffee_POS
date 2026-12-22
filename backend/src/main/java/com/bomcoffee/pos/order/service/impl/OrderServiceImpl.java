@@ -26,11 +26,13 @@ import com.bomcoffee.pos.product.entity.Product;
 import com.bomcoffee.pos.product.entity.Topping;
 import com.bomcoffee.pos.product.repository.ProductRepository;
 import com.bomcoffee.pos.product.repository.ToppingRepository;
+import com.bomcoffee.pos.qr.QrSessionLifecycleService;
 import com.bomcoffee.pos.table.entity.RestaurantTable;
 import com.bomcoffee.pos.table.repository.TableRepository;
 import com.bomcoffee.pos.user.entity.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -54,6 +56,8 @@ public class OrderServiceImpl implements OrderService {
     private final NotificationService notificationService;
     private final PaymentService paymentService;
     private final BilliardSessionRepository billiardSessionRepository;
+    private final JdbcTemplate jdbc;
+    private final QrSessionLifecycleService qrSessions;
 
     @Override
     public Order getOrderById(Long id) {
@@ -83,6 +87,7 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     public Order createOrder(CreateOrderRequest req, User currentUser) {
+        lockTableForOrder(req.getTableId());
         Order existing = getOpenOrderGraphByTable(req.getTableId());
         if (existing != null) {
             return existing;
@@ -95,6 +100,7 @@ public class OrderServiceImpl implements OrderService {
         if (req.getItems() == null || req.getItems().isEmpty()) {
             throw new BusinessException("Chưa có món trong order", "EMPTY_ORDER");
         }
+        lockTableForOrder(req.getTableId());
         Order order = getOpenOrderGraphByTable(req.getTableId());
         if (order == null) {
             order = createNewOrder(req.getTableId(), null, currentUser);
@@ -116,6 +122,11 @@ public class OrderServiceImpl implements OrderService {
             paymentService.prepay(order.getId(), checkout, currentUser);
         }
         return getOrderById(order.getId());
+    }
+
+    private void lockTableForOrder(Long tableId) {
+        if (tableId == null || jdbc.queryForList("SELECT id FROM restaurant_tables WHERE id=? FOR UPDATE", tableId).isEmpty())
+            throw new ResourceNotFoundException("Table", tableId);
     }
 
     private Order createNewOrder(Long tableId, Long previousOrderId, User currentUser) {
@@ -208,6 +219,9 @@ public class OrderServiceImpl implements OrderService {
             if (product == null) {
                 throw new ResourceNotFoundException("Product", req.getProductId());
             }
+              if (!product.isActive() || product.isSoldOut()) {
+                  throw new BusinessException("Món đã hết hoặc ngừng bán", "PRODUCT_UNAVAILABLE");
+              }
 
             int ice = normalizePercent(req.getIcePercent(), product.isHasDrinkOptions());
             int sugar = normalizePercent(req.getSugarPercent(), product.isHasDrinkOptions());
@@ -239,7 +253,7 @@ public class OrderServiceImpl implements OrderService {
                     : OrderItemStatus.SERVED;
 
             // Kitchen additions keep their own call time and never join an already accepted batch.
-            OrderItem existing = requiresKitchen(product) ? null
+            OrderItem existing = requiresKitchen(product) || "CUSTOMER_QR".equals(req.getSource()) ? null
                     : findMergeableItem(order.getItems(), product.getId(), note, unitPrice, targetStatus);
             if (existing != null) {
                 existing.setQuantity((existing.getQuantity() != null ? existing.getQuantity() : 0) + qty);
@@ -250,6 +264,7 @@ public class OrderServiceImpl implements OrderService {
             } else {
                 OrderItem item = new OrderItem();
                 item.setOrder(order);
+                item.setSource("CUSTOMER_QR".equals(req.getSource()) ? "CUSTOMER_QR" : "STAFF");
                 item.setProduct(product);
                 item.setQuantity(qty);
                 item.setUnitPrice(unitPrice);
@@ -429,6 +444,7 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     public Order cancelOrder(Long orderId, User currentUser) {
+        qrSessions.lockVisitForOrder(orderId);
         Order order = loadOrderGraph(orderId);
         if (order.getStatus() != OrderStatus.OPEN) {
             throw new BusinessException("Đơn hàng đã đóng hoặc đã hủy", "ORDER_NOT_OPEN");
@@ -442,6 +458,7 @@ public class OrderServiceImpl implements OrderService {
                 }
                 materializePreparation(item);
                 item.setStatus(OrderItemStatus.CANCELLED);
+                item.setCancelledQuantity(item.getQuantity());
                 item.setUpdatedBy(updatedBy);
                 notificationService.broadcastKdsUpdate(
                         KdsNotificationDTO.builder()
@@ -466,6 +483,9 @@ public class OrderServiceImpl implements OrderService {
         order.setDiscountAmount(BigDecimal.ZERO);
         order.recalculate();
         orderRepository.save(order);
+
+        qrSessions.endVisit(orderId, order.getTable() == null ? null : order.getTable().getId(),
+                currentUser == null ? null : currentUser.getId(), false);
 
         if (order.getTable() != null) {
             RestaurantTable table = tableRepository.findById(order.getTable().getId())

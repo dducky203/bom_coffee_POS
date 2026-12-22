@@ -3,6 +3,34 @@ import { twMerge } from "tailwind-merge"
 import { format } from "date-fns"
 import { vi } from "date-fns/locale"
 
+// Shared display formats. Keep locale and timezone in one place so every screen
+// shows the same money and timestamps.
+export const DISPLAY_LOCALE = 'vi-VN'
+export const DISPLAY_TIME_ZONE = 'Asia/Ho_Chi_Minh'
+export const CURRENCY_FORMATTER = new Intl.NumberFormat(DISPLAY_LOCALE, {
+  style: 'currency',
+  currency: 'VND',
+})
+export const DATE_TIME_FORMAT = 'dd/MM/yyyy HH:mm'
+export const TIME_FORMAT = 'HH:mm:ss'
+export const DATE_INPUT_FORMATTER = new Intl.DateTimeFormat('en-CA', {
+  timeZone: DISPLAY_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+export const DATE_ONLY_FORMATTER = new Intl.DateTimeFormat(DISPLAY_LOCALE, {
+  timeZone: DISPLAY_TIME_ZONE,
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+})
+export const TIME_MINUTE_FORMATTER = new Intl.DateTimeFormat(DISPLAY_LOCALE, {
+  timeZone: DISPLAY_TIME_ZONE,
+  hour: '2-digit',
+  minute: '2-digit',
+})
+
 /**
  * Merge tailwind classes
  */
@@ -14,10 +42,7 @@ export function cn(...inputs) {
  * Format currency in VND
  */
 export function formatCurrency(amount) {
-  return new Intl.NumberFormat('vi-VN', {
-    style: 'currency',
-    currency: 'VND',
-  }).format(amount)
+  return CURRENCY_FORMATTER.format(Number(amount) || 0)
 }
 
 /**
@@ -68,13 +93,27 @@ export function liveElapsedSeconds(startTime, now = new Date(), fallbackElapsed 
 export function formatDateTime(value) {
   const date = parseServerDate(value)
   if (!date) return '—'
-  return format(date, 'dd/MM/yyyy HH:mm', { locale: vi })
+  return format(date, DATE_TIME_FORMAT, { locale: vi })
 }
 
 export function formatTimeOnly(value) {
   const date = parseServerDate(value)
   if (!date) return '—'
-  return format(date, 'HH:mm:ss')
+  return format(date, TIME_FORMAT)
+}
+
+export function formatDateOnly(value) {
+  const date = parseServerDate(value)
+  return date ? DATE_ONLY_FORMATTER.format(date) : '—'
+}
+
+export function formatTimeMinute(value) {
+  const date = parseServerDate(value)
+  return date ? TIME_MINUTE_FORMATTER.format(date) : '—'
+}
+
+export function todayInputDate(value = new Date()) {
+  return DATE_INPUT_FORMATTER.format(parseServerDate(value) || new Date())
 }
 
 export function durationSecondsBetween(start, end) {

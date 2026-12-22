@@ -6,15 +6,15 @@ function item(id, quantity, extra = {}) {
     order: { id: 100 + id, status: 'OPEN', table: { id, name: `Bàn ${id}` } }, ...extra }
 }
 
-async function setup(page, initial) {
+async function setup(page, initial, { sound = false } = {}) {
   const state = { queue: initial, requests: [], checkoutRequests: [], historyRequests: [], sockets: [], rejectNext: false, errors: [] }
   page.on('pageerror', error => state.errors.push(error.message))
   // All APIs are local fixtures; this suite never contacts the deployed POS.
-  await page.addInitScript(() => {
+  await page.addInitScript(({ soundEnabled }) => {
     localStorage.setItem('bom_user', JSON.stringify({ id: 1, username: 'fixture', fullName: 'Pha chế thử nghiệm', role: 'ADMIN' }))
     localStorage.setItem('bom_token', `fixture.${btoa(JSON.stringify({ exp: 4102444800 }))}.fixture`)
-    localStorage.setItem('kds_sound_enabled', 'false')
-  })
+    localStorage.setItem('kds_sound_enabled', String(soundEnabled))
+  }, { soundEnabled: sound })
   await page.route('**/api/v1/**', async route => {
     const url = new URL(route.request().url())
     let data = []
@@ -94,6 +94,81 @@ async function setup(page, initial) {
   if (initial.some(i => ['PENDING', 'IN_PROGRESS'].includes(i.status))) await expect(page.locator('article').first()).toBeVisible()
   return state
 }
+
+test('new KDS work reads table, quantity, dish and note when sound is enabled', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.Audio = class {
+      constructor(url) { this.src = url }
+      play() { setTimeout(() => this.onended?.(), 0); return Promise.resolve() }
+      pause() {}
+    }
+  })
+  const state = await setup(page, [], { sound: true })
+  const spoken = []
+  await page.route('**/api/v1/tts**', route => {
+    spoken.push(new URL(route.request().url()).searchParams.get('text'))
+    return route.fulfill({ contentType: 'audio/mpeg', body: Buffer.alloc(200) })
+  })
+  await expect(page.getByText('Chưa có món cần pha chế. Món mới sẽ hiện sau khi nhân viên gửi order.')).toBeVisible()
+  state.queue.push(item(91, 2, { product: { id: 7, name: 'Cà phê sữa' }, note: 'Ít đường' }))
+  await state.emit()
+  await expect.poll(() => spoken.length).toBe(1)
+  expect(spoken[0]).toContain('Bàn 91 có đơn mới')
+  expect(spoken[0]).toContain('2 Cà phê sữa')
+  expect(spoken[0]).toContain('Ít đường')
+  expect(state.errors).toEqual([])
+})
+
+test('after three quiet minutes KDS reads unfinished work again and a new order resets the timer', async ({ page }) => {
+  await page.clock.install()
+  await page.addInitScript(() => {
+    window.Audio = class {
+      constructor(url) { this.src = url }
+      play() { queueMicrotask(() => this.onended?.()); return Promise.resolve() }
+      pause() {}
+    }
+  })
+  const state = await setup(page, [
+    item(501, 2, { note: 'Ít đá' }),
+    item(502, 1, { status: 'DONE', completedQuantity: 1 }),
+  ], { sound: true })
+  const spoken = []
+  await page.route('**/api/v1/tts**', route => {
+    spoken.push(new URL(route.request().url()).searchParams.get('text'))
+    return route.fulfill({ contentType: 'audio/mpeg', body: Buffer.alloc(200) })
+  })
+  await page.clock.fastForward(170_000)
+  expect(spoken).toEqual([])
+  await page.clock.fastForward(11_000)
+  await expect.poll(() => spoken.length).toBe(1)
+  expect(spoken[0]).toContain('Bàn 501')
+  expect(spoken[0]).toContain('2 Nước cam')
+  expect(spoken[0]).toContain('Ít đá')
+  expect(spoken[0]).not.toContain('Bàn 502')
+
+  state.queue.push(item(503, 1, { product: { id: 9, name: 'Bạc xỉu' } }))
+  await state.emit()
+  await expect.poll(() => spoken.length).toBe(2)
+  expect(spoken[1]).toContain('Bàn 503 có đơn mới')
+  await page.clock.fastForward(170_000)
+  expect(spoken).toHaveLength(2)
+  await page.clock.fastForward(11_000)
+  await expect.poll(() => spoken.length).toBe(3)
+  expect(spoken[2]).toContain('Bàn 501')
+  expect(spoken[2]).toContain('Bàn 503')
+  await page.clock.fastForward(181_000)
+  await expect.poll(() => spoken.length).toBe(4)
+  expect(spoken[3]).toContain('Bàn 501')
+  expect(state.errors).toEqual([])
+})
+
+test('a newly submitted UTC database timestamp does not trigger the overdue warning', async ({ page }) => {
+  const createdAt = new Date(Date.now() - 30_000).toISOString().replace(/Z$/, '')
+  const state = await setup(page, [item(401, 1, { createdAt })])
+  await expect(page.getByText(/Đã chờ [01] phút/)).toBeVisible()
+  await expect(page.getByText('Chờ quá 10 phút')).toHaveCount(0)
+  expect(state.errors).toEqual([])
+})
 
 test('history is a separate read-only mobile screen with server filters and pagination', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })

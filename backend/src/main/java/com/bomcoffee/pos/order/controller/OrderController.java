@@ -128,6 +128,7 @@ public class OrderController {
         private Integer icePercent;
         private Integer sugarPercent;
         private List<Long> toppingIds;
+        private String source;
         @jakarta.validation.constraints.Size(max = 50) private String size;
         @jakarta.validation.constraints.Pattern(regexp = "HOT|COLD") private String temperature;
     }

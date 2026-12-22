@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { allocateOldest, availableFor, groupPreparation, quantities, recipeKey } from './preparation.js'
+import { allocateOldest, availableFor, groupPreparation, itemTime, pendingAnnouncementGroups, quantities, recipeKey } from './preparation.js'
 import { billableQuantityOf, drinkAmountOf, drinkCountOf, mergeOrderItems } from '../../shared/lib/utils.js'
 
 const item = (id, overrides = {}) => ({
@@ -8,6 +8,28 @@ const item = (id, overrides = {}) => ({
   product: { id: 1, name: 'Nước cam', category: { name: 'Nước ép' } },
   order: { id: id + 100, status: 'OPEN', table: { id, name: `Bàn ${id}` } },
   ...overrides,
+})
+
+test('queue timestamps without an offset use UTC, so a new order does not look seven hours old', () => {
+  const placedAt = '2026-12-21T09:42:00.000'
+  const expected = Date.parse('2026-12-21T09:42:00.000Z')
+  assert.equal(itemTime(item(1, { createdAt: placedAt })), expected)
+  assert.equal(itemTime(item(1, { createdAt: `${placedAt}Z` })), expected)
+  assert.equal(itemTime(item(1, { createdAt: '2026-12-21T16:42:00+07:00' })), expected)
+  assert.equal(Math.floor((expected + 60_000 - itemTime(item(1, { createdAt: placedAt }))) / 60_000), 1)
+})
+
+test('reminder reads only unfinished quantities in order and keeps each table separate', () => {
+  const first = item(1, { quantity: 3, status: 'IN_PROGRESS', startedQuantity: 3, completedQuantity: 1, note: 'Ít đường' })
+  const second = item(2, { quantity: 2, order: first.order })
+  const later = item(3, { quantity: 1 })
+  const done = item(4, { status: 'DONE' })
+  const groups = pendingAnnouncementGroups([later, done, second, first])
+  assert.deepEqual(groups.map(group => group.tableName), ['Bàn 1', 'Bàn 3'])
+  assert.deepEqual(groups[0].items.map(line => [line.id, line.quantity]), [[1, 2], [2, 2]])
+  assert.equal(groups[0].items[0].note, 'Ít đường')
+  assert.deepEqual(groups[1].items.map(line => [line.id, line.quantity]), [[3, 1]])
+  assert.equal(pendingAnnouncementGroups([done]).length, 0)
 })
 
 test('groups by product ID and preserves original lines, tables and total quantities', () => {

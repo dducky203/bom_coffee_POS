@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Client } from '@stomp/stompjs'
-import { api } from './api'
+import { api, getValidToken } from './api'
 
 export function useOrderRealtime(enabled = true) {
   const queryClient = useQueryClient()
@@ -13,7 +13,7 @@ export function useOrderRealtime(enabled = true) {
     const refresh = () => {
       clearTimeout(refreshTimer)
       refreshTimer = setTimeout(() => {
-        for (const key of ['kds-queue', 'kds-history', 'order-by-table', 'tables', 'order-detail', 'orders']) {
+        for (const key of ['kds-queue', 'kds-history', 'order-by-table', 'tables', 'order-detail', 'orders', 'qr-requests', 'qr-help']) {
           queryClient.invalidateQueries({ queryKey: [key] })
         }
       }, 100)
@@ -23,6 +23,7 @@ export function useOrderRealtime(enabled = true) {
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     const client = new Client({
       brokerURL: import.meta.env.VITE_WS_URL || url.toString(),
+      beforeConnect: async () => { client.connectHeaders = { Authorization: `Bearer ${getValidToken() || ''}` } },
       reconnectDelay: 3000, connectionTimeout: 10000,
       heartbeatIncoming: 10000, heartbeatOutgoing: 10000,
       onConnect: () => {
@@ -33,6 +34,7 @@ export function useOrderRealtime(enabled = true) {
           refresh()
         })
         client.subscribe('/topic/tables', refresh)
+        client.subscribe('/topic/qr-requests', refresh)
         // Full snapshot after reconnect also repairs events missed while offline.
         refresh()
       },

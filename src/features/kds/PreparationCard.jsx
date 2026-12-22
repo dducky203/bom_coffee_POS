@@ -1,6 +1,7 @@
-﻿import { useId, useState } from 'react'
-import { ChevronDown, ChevronUp, Coffee, Clock } from 'lucide-react'
-import { quantities, recipeKey, recipeLabel, tableNameOf, itemTime, STATUS_LABELS } from './preparation'
+﻿import { ChevronDown, ChevronUp, Clock, Coffee } from 'lucide-react'
+import { useId, useState } from 'react'
+import { itemTime, quantities, recipeLabel, STATUS_LABELS, tableNameOf } from './preparation'
+import { formatTimeMinute } from '../../shared/lib/utils'
 
 const colors = {
   PENDING: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200',
@@ -23,7 +24,6 @@ export function PreparationCard({ group, mode, now, warningMinutes, disabled, on
   const [expanded, setExpanded] = useState(true)
   const detailsId = useId()
   const first = group.items[0]
-  const recipeCount = new Set(group.items.map(recipeKey)).size
   const needed = group.counts.PENDING + group.counts.IN_PROGRESS
   const overdue = needed > 0 && now - group.time >= warningMinutes * 60000
   const tableCount = new Set(group.items.map(i => i.order?.table?.id ?? `order-${i.order?.id}`)).size
@@ -43,7 +43,6 @@ export function PreparationCard({ group, mode, now, warningMinutes, disabled, on
         <div className="min-w-0"><p className="text-sm font-bold">Tổng cần làm</p><p className="text-xs text-brand-600 dark:text-brand-300 mt-1">Đã nhận tự động</p></div>
         <p className="shrink-0 text-right" aria-label={`Tổng cần làm: ${needed} món`}><strong className="text-4xl font-extrabold tabular-nums">{needed}</strong><span className="ml-1 text-sm">món</span></p>
       </div>
-      {mode === 'dish' && recipeCount > 1 && <p className="text-sm font-semibold text-brand-700 dark:text-brand-200">{recipeCount} yêu cầu pha chế khác nhau — xem từng bàn bên dưới</p>}
       {overdue && <p className="text-sm text-amber-800 dark:text-amber-300 font-semibold flex items-center gap-2"><Clock size={16} className="shrink-0" />Chờ quá {warningMinutes} phút</p>}
     </header>
     <button className="w-full min-h-12 px-4 sm:px-5 py-3 gap-2 touch-manipulation flex justify-between items-center text-left text-sm font-bold border-t border-brand-200 dark:border-brand-700 bg-brand-50 dark:bg-brand-800"
@@ -65,7 +64,7 @@ export function PreparationCard({ group, mode, now, warningMinutes, disabled, on
           <div className="min-w-0 break-words border-l-4 border-brand-300 dark:border-brand-500 pl-3">{mode === 'table' && <p className="font-bold mb-1">{item.product.name}</p>}<p className="text-sm leading-relaxed font-medium">{recipeLabel(item)}</p></div>
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-brand-100 dark:border-brand-800 pt-2">
             <div className="text-xs text-brand-500 leading-relaxed">
-              <time>{new Date(itemTime(item)).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</time>
+              <time>{formatTimeMinute(itemTime(item))}</time>
               <p className={wait >= warningMinutes ? 'font-semibold text-amber-800 dark:text-amber-300' : ''}>Đã chờ {wait} phút</p>
               {counts.SERVED > 0 && <p>Đã giao {counts.SERVED} món</p>}
             </div>

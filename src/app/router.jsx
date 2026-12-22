@@ -1,5 +1,5 @@
 import { lazy } from 'react'
-import { createBrowserRouter, Navigate } from 'react-router-dom'
+import { createBrowserRouter, Navigate, useParams } from 'react-router-dom'
 import { Layout } from './Layout'
 import { LoginPage } from '../features/auth/LoginPage'
 import { ForbiddenPage } from '../features/auth/ForbiddenPage'
@@ -17,14 +17,44 @@ const HistoryPage = lazyPage(() => import('../features/history/HistoryPage'), 'H
 const OrderDetailPage = lazyPage(() => import('../features/history/OrderDetailPage'), 'OrderDetailPage')
 const StaffPage = lazyPage(() => import('../features/staff/StaffPage'), 'StaffPage')
 const TablesAdminPage = lazyPage(() => import('../features/table/TablesAdminPage'), 'TablesAdminPage')
+const QrCustomerPage = lazyPage(() => import('../features/qr/QrCustomerPage'), 'QrCustomerPage')
+const QrInboxPage = lazyPage(() => import('../features/qr/QrInboxPage'), 'QrInboxPage')
+function OrderEntry() {
+  const { qrToken } = useParams()
+  return /^\d+$/.test(qrToken) ? <Navigate to={`/dashboard/staff/order/${qrToken}`} replace /> : <QrCustomerPage />
+}
+function LegacyOrderRedirect() {
+  const { tableId } = useParams()
+  return <Navigate to={`/dashboard/staff/order/${tableId}`} replace />
+}
+function LegacyHistoryRedirect() {
+  const { id } = useParams()
+  return <Navigate to={`/dashboard/history/${id}`} replace />
+}
 
 export const router = createBrowserRouter([
+  { path: '/:tableSlug', element: <QrCustomerPage /> },
+  { path: '/qr/:qrToken', element: <QrCustomerPage /> },
+  { path: '/order/:qrToken', element: <OrderEntry /> },
   {
     path: '/login',
     element: <LoginPage />
   },
+  { path: '/403', element: <ProtectedRoute><ForbiddenPage /></ProtectedRoute> },
+  { path: '/', element: <Navigate to="/dashboard" replace /> },
+  { path: '/staff/order/:tableId', element: <LegacyOrderRedirect /> },
+  { path: '/kds', element: <Navigate to="/dashboard/kds" replace /> },
+  { path: '/kds/history', element: <Navigate to="/dashboard/kds/history" replace /> },
+  { path: '/billiard', element: <Navigate to="/dashboard/billiard" replace /> },
+  { path: '/history', element: <Navigate to="/dashboard/history" replace /> },
+  { path: '/history/:id', element: <LegacyHistoryRedirect /> },
+  { path: '/menu', element: <Navigate to="/dashboard/menu" replace /> },
+  { path: '/pricing', element: <Navigate to="/dashboard/pricing" replace /> },
+  { path: '/tables', element: <Navigate to="/dashboard/tables" replace /> },
+  { path: '/staff', element: <Navigate to="/dashboard/staff" replace /> },
+  { path: '/qr-inbox', element: <Navigate to="/dashboard/qr-inbox" replace /> },
   {
-    path: '/',
+    path: '/dashboard',
     element: (
       <ProtectedRoute>
         <Layout />
@@ -44,7 +74,7 @@ export const router = createBrowserRouter([
         )
       },
       {
-        path: 'order/:tableId',
+        path: 'staff/order/:tableId',
         element: (
           <ProtectedRoute allowedRoles={['ADMIN', 'WAITER', 'CASHIER']}>
             <OrderPage />
@@ -76,7 +106,7 @@ export const router = createBrowserRouter([
         )
       },
       {
-        path: 'dashboard',
+        path: 'reports',
         element: (
           <ProtectedRoute allowedRoles={['ADMIN']}>
             <DashboardPage />
@@ -130,6 +160,10 @@ export const router = createBrowserRouter([
             <TablesAdminPage />
           </ProtectedRoute>
         )
+      },
+      {
+        path: 'qr-inbox',
+        element: <ProtectedRoute allowedRoles={['ADMIN', 'WAITER', 'CASHIER']}><QrInboxPage /></ProtectedRoute>
       },
       {
         path: '*',

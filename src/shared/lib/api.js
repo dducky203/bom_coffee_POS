@@ -60,9 +60,53 @@ export function getValidToken() {
   return token
 }
 
-export const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'https://bom-coffee-pos.onrender.com/api/v1',
+
+// const API_BASE_URL = (import.meta.env.VITE_API_URL || 'https://bom-coffee-pos.onrender.com/api/v1').replace(/\/$/, '')
+const API_BASE_URL = 'http://localhost:8080/api/v1'
+
+export const api = axios.create({ baseURL: API_BASE_URL })
+
+export const qrPublicApi = axios.create({ baseURL: API_BASE_URL, timeout: 15000 })
+qrPublicApi.interceptors.response.use(response => {
+  if (response.data?.success === false) throw new Error(response.data.message || 'Yêu cầu không thành công')
+  return response.data?.data
+}, error => {
+  const qrMessage = error.response?.data?.message
+    || (error.code === 'ECONNABORTED' ? 'Máy chủ gọi món phản hồi quá lâu. Vui lòng thử lại.' : 'Không kết nối được máy chủ')
+  const qrError = new Error(qrMessage)
+  qrError.status = error.response?.status
+  qrError.code = error.response?.data?.errorCode
+  return Promise.reject(qrError)
 })
+
+export const qrApi = {
+  resolveTable: token => qrPublicApi.get(`/tables/public/qr/${encodeURIComponent(token)}`),
+  resolveTableSlug: tableId => qrPublicApi.get(`/tables/public/table/${encodeURIComponent(tableId)}`),
+  join: token => qrPublicApi.post(`/public/qr/${encodeURIComponent(token)}/join`),
+  joinTable: (tableId, expectedSessionId) => qrPublicApi.post(
+    `/public/qr/tables/${encodeURIComponent(tableId)}/join`,
+    null,
+    { params: { expectedSessionId } },
+  ),
+  menu: sessionToken => qrPublicApi.get('/public/qr/menu', { headers: { 'X-QR-Session': sessionToken } }),
+  session: sessionToken => qrPublicApi.get('/public/qr/session', { headers: { 'X-QR-Session': sessionToken } }),
+  eventsUrl: () => `${qrPublicApi.defaults.baseURL.replace(/\/$/, '')}/public/qr/events`,
+  submit: (sessionToken, payload) => qrPublicApi.post('/public/qr/order-requests', payload, { headers: { 'X-QR-Session': sessionToken } }),
+  help: (sessionToken, type, note) => qrPublicApi.post('/public/qr/help', { type, note }, { headers: { 'X-QR-Session': sessionToken } }),
+  open: tableId => api.post(`/qr/tables/${tableId}/sessions`),
+  activeSessions: () => api.get('/qr/sessions/active'),
+  reopen: tableId => api.post(`/qr/tables/${tableId}/sessions/reopen`),
+    closeSession: tableId => api.post(`/qr/tables/${tableId}/sessions/close`),
+    settings: () => api.get('/qr/settings'),
+    updateSettings: settings => api.put('/qr/settings', settings),
+  requests: () => api.get('/qr/requests'),
+    history: params => api.get('/qr/requests/history', { params }),
+    confirm: (id, lineIndexes, rejectionReason) => api.post(`/qr/requests/${id}/confirm`, { lineIndexes, rejectionReason }),
+  reject: (id, reason) => api.post(`/qr/requests/${id}/reject`, { reason }),
+  pendingHelp: () => api.get('/qr/help'),
+    acknowledgeHelp: id => api.post(`/qr/help/${id}/acknowledge`),
+  completeHelp: id => api.post(`/qr/help/${id}/complete`),
+}
 
 api.interceptors.request.use((config) => {
   const isLogin = config.url?.includes('/auth/login')
@@ -138,6 +182,9 @@ export const tableApi = {
   create: (payload) => api.post('/tables', payload),
   update: (id, payload) => api.put(`/tables/${id}`, payload),
   remove: (id) => api.delete(`/tables/${id}`),
+  regenerateQr: (id) => api.post(`/tables/${id}/qr/regenerate`),
+  setQrEnabled: (id, enabled) => api.patch(`/tables/${id}/qr`, { enabled }),
+  resolveQr: (token) => api.get(`/tables/public/qr/${encodeURIComponent(token)}`),
   updateStatus: (id, status) => api.patch(`/tables/${id}/status`, { status }),
 }
 
@@ -217,6 +264,7 @@ export const billiardPricingApi = {
 }
 
 export const reportApi = {
+  qr: (from, to) => api.get('/reports/qr', { params: { from, to } }),
   revenue: (from, to) => api.get('/reports/revenue', { params: { from, to } }),
   topProducts: (from, to) => api.get('/reports/top-products', { params: { from, to } }),
   revenueByStaff: (from, to) => api.get('/reports/revenue-by-staff', { params: { from, to } }),
