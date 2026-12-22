@@ -116,7 +116,9 @@ export function TablesAdminPage() {
       queryClient.invalidateQueries({ queryKey: ['tables'] })
     },
   })
-  const publicOrderUrl = import.meta.env.VITE_PUBLIC_ORDER_URL?.replace(/\/$/, '')
+  const configuredOrderUrl = import.meta.env.VITE_PUBLIC_ORDER_URL?.trim()
+  const hostedOrderOrigin = window.location.protocol === 'https:' ? window.location.origin : ''
+  const publicOrderUrl = (configuredOrderUrl || hostedOrderOrigin).replace(/\/+$/, '')
   const qrUrl = table => publicOrderUrl && table?.id ? `${publicOrderUrl}/table-${table.id}` : null
   const svgFor = table => { const svg = renderToStaticMarkup(<QRCode value={qrUrl(table)} size={256} />); return svg.includes('xmlns=') ? svg : svg.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ') }
   const downloadQr = (table, format) => {
