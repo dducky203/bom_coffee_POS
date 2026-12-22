@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -12,24 +13,62 @@ import java.util.Optional;
 public class QrSessionLifecycleRepository {
     private final JdbcTemplate jdbc;
 
-    public void lockVisitForOrder(Long orderId) {
+    public boolean lockTable(Long tableId) {
+        return !jdbc.queryForList("SELECT id FROM restaurant_tables WHERE id=? FOR UPDATE", tableId).isEmpty();
+    }
+
+    public Optional<Map<String, Object>> findByToken(String accessToken, boolean lock) {
+        return jdbc.queryForList("""
+                SELECT s.*, (SELECT t.name FROM restaurant_tables t WHERE t.id=s.table_id) table_name,
+                       (SELECT o.status FROM orders o WHERE o.id=s.order_id) order_status
+                FROM table_sessions s WHERE s.access_token=?
+                """ + (lock ? " FOR UPDATE" : ""), accessToken).stream().findFirst();
+    }
+
+    public Map<String, Object> createSession(Long tableId, Long orderId, String accessToken, Long staffId) {
+        jdbc.update("""
+                INSERT INTO table_sessions(table_id,order_id,access_token,status,failed_joins,opened_at,token_issued_at,opened_by)
+                VALUES (?,?,?,'ACTIVE',0,NOW(6),NOW(6),?)
+                """, tableId, orderId, accessToken, staffId);
+        return jdbc.queryForMap("""
+                SELECT s.*, t.name table_name FROM table_sessions s
+                JOIN restaurant_tables t ON t.id=s.table_id WHERE s.access_token=?
+                """, accessToken);
+    }
+
+    public void rotateToken(long sessionId, String accessToken) {
+        jdbc.update("UPDATE table_sessions SET access_token=?,token_issued_at=NOW(6) WHERE id=?", accessToken, sessionId);
+    }
+
+    public int resetPin(Long tableId, String salt, String hash, String accessToken) {
+        return jdbc.update("""
+                UPDATE table_sessions SET pin_salt=?,pin_hash=?,failed_joins=0,locked_until=NULL,
+                    access_token=?,token_issued_at=NOW(6)
+                WHERE table_id=? AND status IN ('ACTIVE','PAYMENT_REQUESTED')
+                """, salt, hash, accessToken, tableId);
+    }
+
+    public int reopenPaymentRequestedSession(Long tableId) {
+        return jdbc.update("UPDATE table_sessions SET status='ACTIVE' WHERE table_id=? AND status='PAYMENT_REQUESTED'", tableId);
+    }
+
+    public List<Map<String, Object>> findActiveSessions() {
+        return jdbc.queryForList("""
+                SELECT s.id,s.table_id,t.name table_name,s.order_id,s.status,s.opened_at
+                FROM table_sessions s JOIN restaurant_tables t ON t.id=s.table_id
+                WHERE s.status IN ('ACTIVE','PAYMENT_REQUESTED') ORDER BY t.name,s.id
+                """);
+    }
+
+    public boolean lockVisitForOrder(Long orderId) {
         jdbc.queryForList("""
                 SELECT id FROM restaurant_tables
                 WHERE id=(SELECT table_id FROM orders WHERE id=?) FOR UPDATE
                 """, orderId);
-        jdbc.queryForList("""
+        return !jdbc.queryForList("""
                 SELECT id FROM table_sessions
                 WHERE order_id=? AND status IN ('ACTIVE','PAYMENT_REQUESTED') FOR UPDATE
-                """, orderId);
-    }
-
-    public boolean hasPendingOrderRequests(Long orderId) {
-        Integer count = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM qr_order_requests r
-                JOIN table_sessions s ON s.id=r.session_id
-                WHERE s.order_id=? AND s.status IN ('ACTIVE','PAYMENT_REQUESTED') AND r.status='PENDING'
-                """, Integer.class, orderId);
-        return count != null && count > 0;
+                """, orderId).isEmpty();
     }
 
     public Optional<Map<String, Object>> findActiveSessionForUpdate(Long tableId) {

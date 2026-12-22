@@ -11,7 +11,7 @@ export function OrderCart({
   setShowCancelOrderModal, cancelWholeOrder, isBilliard, finishedSessions, liveBilliard,
   startBilliard, stopBilliard, onRequestStartBilliard, lastStoppedBilliardSessionId, playingElapsed, now, activeOrderItems, cancelledOrderItems,
   updateAllItemsStatus, cancelOrderItem, setCancelItemTarget, updateItemStatus, itemStatusLabel,
-  removeItem, changeQty, error, totalAmount, payTiming, setPayTiming, paymentMethod, setPaymentMethod,
+  removeItem, changeQty, error, totalAmount, payTiming, setPayTiming, paymentMethod, setPaymentMethod, hasQrVisit,
   PAYMENT_METHODS, sendOrder, checkout, numericTableId, onEditQuantity, checkoutCancellation, checkoutTotal
 }) {
   const handlePrint = (e) => {
@@ -385,12 +385,14 @@ export function OrderCart({
                 <button
                   type="button"
                   onClick={() => setPayTiming('BEFORE')}
+                  disabled={hasQrVisit}
                   aria-pressed={payTiming === 'BEFORE'}
-                  className={`min-h-11 rounded-lg text-sm font-medium border ${payTiming === 'BEFORE' ? 'bg-brand-600 text-white border-brand-600' : 'bg-white dark:bg-brand-800 border-brand-200 dark:border-brand-700 text-brand-700 dark:text-brand-200'}`}
+                  className={`min-h-11 rounded-lg text-sm font-medium border disabled:cursor-not-allowed disabled:opacity-50 ${payTiming === 'BEFORE' ? 'bg-brand-600 text-white border-brand-600' : 'bg-white dark:bg-brand-800 border-brand-200 dark:border-brand-700 text-brand-700 dark:text-brand-200'}`}
                 >
                   Trả trước
                 </button>
               </div>
+              {hasQrVisit && <p className="text-xs text-brand-600 dark:text-brand-200">Bàn đang gọi món qua QR. Chốt tiền khi trả bàn.</p>}
               <div className="grid grid-cols-2 gap-2">
                 {PAYMENT_METHODS.map(m => (
                   <button
@@ -448,7 +450,7 @@ export function OrderCart({
               <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 p-3 text-xs leading-relaxed text-brand-800 dark:text-brand-200 space-y-1">
                 <p>Trả bàn sẽ hủy {checkoutCancellation.quantity} món chưa giao, trừ {formatCurrency(checkoutCancellation.amount)}.</p>
                 <p className="font-bold">Cần thanh toán khi trả bàn: {formatCurrency(checkoutTotal)}</p>
-                <p>Hãy xác nhận đúng các món đã ra bàn trước khi thanh toán. Gửi & thanh toán trả trước vẫn giữ món để pha.</p>
+                <p>Hãy xác nhận đúng các món đã ra bàn trước khi thanh toán.{!hasQrVisit && ' Gửi & thanh toán trả trước vẫn giữ món để pha.'}</p>
               </div>
             )}
             <div className={`grid ${order ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>

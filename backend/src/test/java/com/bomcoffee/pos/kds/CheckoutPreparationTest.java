@@ -162,6 +162,25 @@ class CheckoutPreparationTest {
         assertTrue(kds.getQueue().stream().anyMatch(i -> i.getId().equals(itemId)));
     }
 
+    @Test void prepaymentCannotReturnATableWithAnOpenQrVisit() {
+        var order = seed(2, 2);
+        Long sessionId = new TransactionTemplate(manager).execute(tx -> {
+            var session = new TableSession();
+            session.setTableId(order.getTable().getId());
+            session.setOrderId(order.getId());
+            session.setAccessToken("f".repeat(64));
+            session.setStatus("ACTIVE");
+            em.persist(session);
+            return session.getId();
+        });
+
+        var error = assertThrows(BusinessException.class, () -> service.prepay(order.getId(), request("20"), null));
+        assertEquals("QR_RETURN_TABLE_REQUIRED", error.getErrorCode());
+        assertTrue(payments.findByOrderId(order.getId()).isEmpty());
+        assertEquals(TableStatus.SERVING, tables.findById(order.getTable().getId()).orElseThrow().getStatus());
+        assertEquals("ACTIVE", db.queryForObject("SELECT status FROM table_sessions WHERE id=?", String.class, sessionId));
+    }
+
     @Test void invalidSplitPaymentRollsBackCancellationAndLeavesTableOpen() {
         var order = seed(5, 3); long itemId = order.getItems().get(0).getId();
         var request = request("20"); var second = new PaymentDetail(); second.setMethod(PaymentMethod.BANK_TRANSFER); second.setAmount(new BigDecimal("20"));

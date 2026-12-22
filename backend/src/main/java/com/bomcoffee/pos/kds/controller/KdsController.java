@@ -1,15 +1,14 @@
 package com.bomcoffee.pos.kds.controller;
 
-import com.bomcoffee.pos.common.exception.BusinessException;
 import com.bomcoffee.pos.common.response.ApiResponse;
 import com.bomcoffee.pos.kds.service.KdsService;
 import com.bomcoffee.pos.kds.dto.PreparationRequest;
+import com.bomcoffee.pos.kds.dto.BatchStatusRequest;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.format.annotation.DateTimeFormat;
 import com.bomcoffee.pos.order.entity.OrderItem;
 import com.bomcoffee.pos.user.entity.User;
-import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -50,11 +49,7 @@ public class KdsController {
     @PatchMapping("/items/status")
     public ResponseEntity<ApiResponse<List<OrderItem>>> updateStatuses(
             @RequestBody(required = false) BatchStatusRequest body) {
-        if (body == null) {
-            throw new BusinessException("Thiếu dữ liệu cập nhật trạng thái", "MISSING_BODY");
-        }
-        List<OrderItem> saved = kdsService.updateStatuses(body.getItemIds(), body.getStatus());
-        return ResponseEntity.ok(ApiResponse.success(saved, "Cập nhật trạng thái thành công"));
+        return ResponseEntity.ok(ApiResponse.success(kdsService.updateStatuses(body), "Cập nhật trạng thái thành công"));
     }
 
     @PatchMapping("/items/{itemId}/status")
@@ -65,9 +60,4 @@ public class KdsController {
         return ResponseEntity.ok(ApiResponse.success(saved, "Cập nhật trạng thái thành công"));
     }
 
-    @Data
-    public static class BatchStatusRequest {
-        private List<Long> itemIds;
-        private String status;
-    }
 }

@@ -5,6 +5,7 @@ import com.bomcoffee.pos.common.enums.OrderStatus;
 import com.bomcoffee.pos.common.exception.BusinessException;
 import com.bomcoffee.pos.common.exception.ResourceNotFoundException;
 import com.bomcoffee.pos.kds.dto.PreparationRequest;
+import com.bomcoffee.pos.kds.dto.BatchStatusRequest;
 import com.bomcoffee.pos.kds.service.KdsService;
 import com.bomcoffee.pos.notification.NotificationService;
 import com.bomcoffee.pos.notification.dto.KdsNotificationDTO;
@@ -169,6 +170,14 @@ public class KdsServiceImpl implements KdsService {
     @Override
     public OrderItem updateStatus(Long id, Map<String, String> body) {
         return updateStatuses(List.of(id), body == null ? null : body.get("status")).get(0);
+    }
+
+    @Override
+    public List<OrderItem> updateStatuses(BatchStatusRequest request) {
+        if (request == null) {
+            throw new BusinessException("Thiếu dữ liệu cập nhật trạng thái", "MISSING_BODY");
+        }
+        return updateStatuses(request.itemIds(), request.status());
     }
 
     @Override

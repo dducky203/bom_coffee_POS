@@ -5,7 +5,7 @@ import { Button } from '../../shared/components/Button'
 
 const checks = [
   ['enabled', 'Bật gọi món QR'], ['auto_confirm', 'Tự động xác nhận'],
-  ['sound_enabled', 'Âm báo đơn mới'], ['allow_reorder', 'Cho phép gọi thêm'],
+  ['sound_enabled', 'Âm báo đơn mới'],
   ['show_total', 'Hiển thị tổng hóa đơn'], ['allow_staff_call', 'Cho phép gọi nhân viên'],
   ['allow_payment_request', 'Cho phép yêu cầu thanh toán'],
 ]
@@ -18,7 +18,7 @@ const numbers = [
 ]
 const fields = {
   enabled: 'enabled', auto_confirm: 'autoConfirm', sound_enabled: 'soundEnabled',
-  allow_reorder: 'allowReorder', show_total: 'showTotal', allow_staff_call: 'allowStaffCall',
+  show_total: 'showTotal', allow_staff_call: 'allowStaffCall',
   allow_payment_request: 'allowPaymentRequest', max_lines: 'maxLines', max_quantity: 'maxQuantity',
   max_request_amount: 'maxRequestAmount', min_seconds_between_requests: 'minSecondsBetweenRequests',
   session_token_hours: 'sessionTokenHours',

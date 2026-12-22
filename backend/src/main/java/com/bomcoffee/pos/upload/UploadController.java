@@ -32,9 +32,7 @@ public class UploadController {
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<Void>> deleteImage(
             @RequestParam(value = "url", required = false) String url) {
-        if (url != null && !url.isBlank()) {
-            cloudinaryService.deleteImage(url);
-        }
+        cloudinaryService.deleteImage(url);
         return ResponseEntity.ok(ApiResponse.success(null, "Đã xóa ảnh"));
     }
 
@@ -42,9 +40,7 @@ public class UploadController {
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<Void>> deleteImagePost(
             @RequestParam(value = "url", required = false) String url) {
-        if (url != null && !url.isBlank()) {
-            cloudinaryService.deleteImage(url);
-        }
+        cloudinaryService.deleteImage(url);
         return ResponseEntity.ok(ApiResponse.success(null, "Đã xóa ảnh"));
     }
 }

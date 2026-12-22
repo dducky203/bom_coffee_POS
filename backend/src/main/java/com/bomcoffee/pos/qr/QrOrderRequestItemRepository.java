@@ -8,5 +8,6 @@ import java.util.List;
 
 @Repository
 public interface QrOrderRequestItemRepository extends JpaRepository<QrOrderRequestItem, Long> {
+    List<QrOrderRequestItem> findByRequestIdOrderByLineIndexAsc(Long requestId);
     List<QrOrderRequestItem> findByRequestIdInOrderByRequestIdAscLineIndexAsc(Collection<Long> requestIds);
 }

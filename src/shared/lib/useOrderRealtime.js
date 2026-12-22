@@ -13,7 +13,7 @@ export function useOrderRealtime(enabled = true) {
     const refresh = () => {
       clearTimeout(refreshTimer)
       refreshTimer = setTimeout(() => {
-        for (const key of ['kds-queue', 'kds-history', 'order-by-table', 'tables', 'order-detail', 'orders', 'qr-requests', 'qr-help']) {
+        for (const key of ['kds-queue', 'kds-history', 'order-by-table', 'tables', 'order-detail', 'orders', 'qr-requests', 'qr-help', 'qr-active-sessions']) {
           queryClient.invalidateQueries({ queryKey: [key] })
         }
       }, 100)

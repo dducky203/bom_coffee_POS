@@ -45,7 +45,7 @@ public class GlobalExceptionHandler {
             case "QR_PIN_LOCKED", "QR_RATE_LIMIT", "QR_REQUEST_LIMIT" -> HttpStatus.TOO_MANY_REQUESTS;
             case "QR_SESSION_CLOSED" -> HttpStatus.GONE;
             case "QR_DISABLED", "QR_HELP_DISABLED", "QR_PAYMENT_DISABLED", "QR_REORDER_DISABLED" -> HttpStatus.FORBIDDEN;
-            case "QR_REQUEST_CLOSED", "QR_PRICE_CHANGED", "QR_IDEMPOTENCY_CONFLICT", "QR_PAYMENT_PENDING" -> HttpStatus.CONFLICT;
+            case "QR_REQUEST_CLOSED", "QR_PRICE_CHANGED", "QR_IDEMPOTENCY_CONFLICT", "QR_RETURN_TABLE_REQUIRED" -> HttpStatus.CONFLICT;
             default -> HttpStatus.BAD_REQUEST;
         };
         return ResponseEntity.status(status)

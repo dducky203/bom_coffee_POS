@@ -17,12 +17,8 @@ public class QrSessionLifecycleService {
     private final QrSessionLifecycleRepository sessions;
     private final NotificationService notifications;
 
-    public void lockVisitForOrder(Long orderId) {
-        sessions.lockVisitForOrder(orderId);
-    }
-
-    public boolean hasPendingOrderRequests(Long orderId) {
-        return sessions.hasPendingOrderRequests(orderId);
+    public boolean lockVisitForOrder(Long orderId) {
+        return sessions.lockVisitForOrder(orderId);
     }
 
     public Optional<Map<String, Object>> findJoinableSession(Long tableId) {
@@ -36,7 +32,18 @@ public class QrSessionLifecycleService {
     public void closeTableSession(Long tableId, Long staffId) {
         var session = sessions.findActiveSessionForUpdate(tableId)
                 .orElseThrow(() -> new BusinessException("Bàn không có phiên QR đang mở", "QR_SESSION_NOT_OPEN"));
+        if ("OPEN".equals(session.get("order_status"))) {
+            throw new BusinessException("Hãy trả bàn từ màn hình Order để kết thúc phiên QR.", "QR_RETURN_TABLE_REQUIRED");
+        }
         closeSession(((Number) session.get("id")).longValue(), tableId, staffId);
+    }
+
+    public void requireNoOpenVisitForEmptyTable(Long tableId) {
+        sessions.lockTable(tableId);
+        if (sessions.findActiveSessionForUpdate(tableId)
+                .filter(session -> "OPEN".equals(session.get("order_status"))).isPresent()) {
+            throw new BusinessException("Hãy trả bàn từ màn hình Order để kết thúc phiên QR.", "QR_RETURN_TABLE_REQUIRED");
+        }
     }
 
     public Map<String, Object> requireSameVisit(Long tableId, Long expectedSessionId) {

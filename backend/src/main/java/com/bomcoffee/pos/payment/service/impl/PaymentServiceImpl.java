@@ -58,7 +58,7 @@ public class PaymentServiceImpl implements PaymentService {
     }
 
     private List<Payment> settle(Long orderId, CheckoutRequest req, User cashier, boolean returningTable) {
-        qrSessions.lockVisitForOrder(orderId);
+        boolean hasQrVisit = qrSessions.lockVisitForOrder(orderId);
         Order order = orderRepository.findByIdWithItems(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order", orderId));
         orderRepository.findByIdWithBilliardSessions(orderId);
@@ -67,8 +67,8 @@ public class PaymentServiceImpl implements PaymentService {
             throw new BusinessException("Đơn hàng đã được thanh toán hoặc đã hủy", "ORDER_NOT_OPEN");
         }
 
-        if (!returningTable && qrSessions.hasPendingOrderRequests(orderId)) {
-            throw new BusinessException("Còn yêu cầu gọi món QR chưa xử lý", "QR_REQUEST_PENDING");
+        if (!returningTable && hasQrVisit) {
+            throw new BusinessException("Bàn đang có phiên QR. Chọn Trả sau để gửi thêm món, rồi thanh toán khi trả bàn.", "QR_RETURN_TABLE_REQUIRED");
         }
 
         if (req.getCustomerName() != null && !req.getCustomerName().isBlank()) {

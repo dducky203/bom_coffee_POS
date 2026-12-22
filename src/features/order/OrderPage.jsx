@@ -8,7 +8,7 @@ import { Button } from '../../shared/components/Button'
 import { ConfirmModal } from '../../shared/components/ConfirmModal'
 import { LoadingPage } from '../../shared/components/Loading'
 import { Modal } from '../../shared/components/Modal'
-import { billiardApi, kdsApi, orderApi } from '../../shared/lib/api'
+import { billiardApi, kdsApi, orderApi, qrApi } from '../../shared/lib/api'
 import { buildDrinkNote } from '../../shared/lib/drinkOptions'
 import { categoriesQuery, productsQuery, tablesQuery, toppingsQuery } from '../../shared/lib/queries'
 import { durationSecondsBetween, formatCurrency, formatPlayDuration, formatTimeOnly, liveElapsedSeconds } from '../../shared/lib/utils'
@@ -87,6 +87,14 @@ export function OrderPage() {
     refetchOnReconnect: 'always',
     refetchOnWindowFocus: true,
   })
+
+  const { data: qrSessions = [] } = useQuery({
+    queryKey: ['qr-active-sessions'],
+    queryFn: qrApi.activeSessions,
+    enabled: Boolean(order?.id),
+    refetchInterval: 10000,
+  })
+  const hasQrVisit = qrSessions.some(session => session.order_id === order?.id)
 
   const { data: billiard, refetch: refetchBilliard } = useQuery({
     queryKey: ['billiard-current', numericTableId],
@@ -375,7 +383,8 @@ export function OrderPage() {
           changeQty={changeQty}
           error={error}
           totalAmount={totalAmount}
-          payTiming={payTiming}
+          payTiming={hasQrVisit ? 'AFTER' : payTiming}
+          hasQrVisit={hasQrVisit}
           setPayTiming={setPayTiming}
           paymentMethod={paymentMethod}
           setPaymentMethod={setPaymentMethod}

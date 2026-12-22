@@ -3,8 +3,16 @@ package com.bomcoffee.pos.qr;
 import com.bomcoffee.pos.common.enums.OrderStatus;
 import com.bomcoffee.pos.common.exception.BusinessException;
 import com.bomcoffee.pos.order.repository.OrderRepository;
+import com.bomcoffee.pos.qr.dto.QrPublicSessionResponse;
+import com.bomcoffee.pos.qr.dto.QrPublicSessionResponse.Billing;
+import com.bomcoffee.pos.qr.dto.QrPublicSessionResponse.HelpRequest;
+import com.bomcoffee.pos.qr.dto.QrPublicSessionResponse.OrderItem;
+import com.bomcoffee.pos.qr.dto.QrPublicSessionResponse.OrderRequest;
+import com.bomcoffee.pos.qr.dto.QrPublicSessionResponse.RequestItem;
+import com.bomcoffee.pos.qr.dto.QrPublicSessionResponse.Session;
 import com.bomcoffee.pos.table.service.TableService;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -13,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -31,7 +39,7 @@ public class QrPublicSessionService {
     private final ObjectMapper objectMapper;
 
     @Transactional(readOnly = true)
-    public Map<String, Object> getPublicSession(String accessToken) throws JsonProcessingException {
+    public QrPublicSessionResponse getPublicSession(String accessToken) {
         QrOrderingSettings config = settings.findById((byte) 1).orElseGet(QrOrderingSettings::new);
         if (!config.isEnabled()) throw new BusinessException("Gọi món bằng QR đang tạm dừng. Vui lòng liên hệ nhân viên.", "QR_DISABLED");
         if (accessToken == null || !accessToken.matches("[a-f0-9]{64}"))
@@ -49,79 +57,66 @@ public class QrPublicSessionService {
         if (!table.isActive() || Boolean.FALSE.equals(table.getQrEnabled()))
             throw new BusinessException("Mã QR đã tạm ngừng hoạt động", "QR_DISABLED");
 
-        List<QrOrderRequest> requestEntities = orderRequests.findTop50BySessionIdOrderByIdDesc(session.getId());
-        List<Long> requestIds = requestEntities.stream().map(QrOrderRequest::getId).toList();
-        Map<Long, List<BigDecimal>> pricesByRequest = new LinkedHashMap<>();
-        if (!requestIds.isEmpty()) {
-            for (QrOrderRequestItem item : requestItems.findByRequestIdInOrderByRequestIdAscLineIndexAsc(requestIds)) {
-                List<BigDecimal> prices = pricesByRequest.computeIfAbsent(item.getRequestId(), ignored -> new ArrayList<>());
-                while (prices.size() <= item.getLineIndex()) prices.add(null);
-                prices.set(item.getLineIndex(), item.getUnitPrice());
-            }
-        }
-
-        List<Map<String, Object>> requests = requestEntities.stream().map(request -> {
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put("id", request.getId());
-            row.put("status", request.getStatus());
-            row.put("items_json", decodeJson(request.getItemsJson()));
-            row.put("accepted_indexes", decodeJson(request.getAcceptedIndexes()));
-            row.put("estimated_total", request.getEstimatedTotal());
-            row.put("rejection_reason", request.getRejectionReason());
-            row.put("created_at", request.getCreatedAt());
-            row.put("unit_prices", pricesByRequest.getOrDefault(request.getId(), List.of()));
-            return row;
-        }).toList();
-
-        List<Map<String, Object>> help = serviceRequests.findTop20BySessionIdOrderByIdDesc(session.getId()).stream().map(request -> {
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put("id", request.getId());
-            row.put("type", request.getType());
-            row.put("status", request.getStatus());
-            row.put("note", request.getNote());
-            row.put("created_at", request.getCreatedAt());
-            return row;
-        }).toList();
-
-        Map<String, Object> billing = Map.of("subtotal", BigDecimal.ZERO, "discount", BigDecimal.ZERO, "total", BigDecimal.ZERO);
-        List<Map<String, Object>> items = List.of();
+        Billing billing = new Billing(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+        List<OrderItem> items = List.of();
         if (session.getOrderId() != null) {
             var order = orders.findById(session.getOrderId())
                     .filter(candidate -> candidate.getStatus() == OrderStatus.OPEN)
                     .orElseThrow(() -> new BusinessException("Phiên phục vụ đã kết thúc. Vui lòng liên hệ nhân viên.", "QR_SESSION_CLOSED"));
-            billing = Map.of("subtotal", order.getTotalAmount(), "discount", order.getDiscountAmount(), "total", order.getFinalAmount());
+            billing = new Billing(order.getTotalAmount(), order.getDiscountAmount(), order.getFinalAmount());
             items = sessionReadRepository.findOrderItems(session.getOrderId());
         }
 
-        Map<String, Object> sessionInfo = new LinkedHashMap<>();
-        sessionInfo.put("id", session.getId());
-        sessionInfo.put("tableId", session.getTableId());
-        sessionInfo.put("tableName", table.getName());
-        sessionInfo.put("orderId", session.getOrderId());
-        sessionInfo.put("status", session.getStatus());
-        sessionInfo.put("accessToken", null);
+        var sessionInfo = new Session(session.getId(), session.getTableId(), table.getName(),
+                session.getOrderId(), session.getStatus());
+        var help = serviceRequests.findTop20BySessionIdOrderByIdDesc(session.getId()).stream()
+                .map(request -> new HelpRequest(request.getId(), request.getType(), request.getStatus(),
+                        request.getNote(), request.getCreatedAt()))
+                .toList();
 
-        Map<String, Object> response = new LinkedHashMap<>();
-        response.put("session", sessionInfo);
-        response.put("requests", requests);
-        response.put("items", items);
-        response.put("help", help);
-        response.put("total", config.isShowTotal() ? billing.get("total") : BigDecimal.ZERO);
-        response.put("billing", config.isShowTotal() ? billing : Map.of());
-        response.put("allowReorder", config.isAllowReorder());
-        response.put("showTotal", config.isShowTotal());
-        response.put("allowStaffCall", config.isAllowStaffCall());
-        response.put("allowPaymentRequest", config.isAllowPaymentRequest());
-        return response;
+        boolean showTotal = config.isShowTotal();
+        return new QrPublicSessionResponse(sessionInfo, getRequests(session.getId()), items, help,
+                showTotal ? billing.total() : BigDecimal.ZERO,
+                showTotal ? billing : Billing.hidden(),
+                true, showTotal, config.isAllowStaffCall(), config.isAllowPaymentRequest());
     }
 
-    private Object decodeJson(String value) {
-        if (value == null) return null;
+    private List<OrderRequest> getRequests(Long sessionId) {
+        var requests = orderRequests.findTop50BySessionIdOrderByIdDesc(sessionId);
+        if (requests.isEmpty()) return List.of();
+
+        var requestIds = requests.stream().map(QrOrderRequest::getId).toList();
+        Map<Long, List<BigDecimal>> pricesByRequest = new HashMap<>();
+        for (QrOrderRequestItem item : requestItems.findByRequestIdInOrderByRequestIdAscLineIndexAsc(requestIds)) {
+            List<BigDecimal> prices = pricesByRequest.computeIfAbsent(item.getRequestId(), ignored -> new ArrayList<>());
+            while (prices.size() <= item.getLineIndex()) prices.add(null);
+            prices.set(item.getLineIndex(), item.getUnitPrice());
+        }
+
+        return requests.stream()
+                .map(request -> new OrderRequest(
+                        request.getId(),
+                        request.getStatus(),
+                        readSnapshot(request.getItemsJson(), RequestItem.class),
+                        request.getAcceptedIndexes() == null ? null : readSnapshot(request.getAcceptedIndexes(), Integer.class),
+                        request.getEstimatedTotal(),
+                        request.getRejectionReason(),
+                        request.getCreatedAt(),
+                        pricesByRequest.getOrDefault(request.getId(), List.of())
+                ))
+                .toList();
+    }
+
+    private <T> List<T> readSnapshot(String value, Class<T> elementType) {
+        if (value == null || value.isBlank()) return List.of();
         try {
-            Object decoded = objectMapper.readValue(value, Object.class);
-            return decoded instanceof String string ? string : decoded;
-        } catch (JsonProcessingException ignored) {
-            return value;
+            JsonNode snapshot = objectMapper.readTree(value);
+            // Legacy rows can store the JSON array as a JSON string.
+            if (snapshot != null && snapshot.isTextual()) snapshot = objectMapper.readTree(snapshot.textValue());
+            if (snapshot == null || !snapshot.isArray()) return List.of();
+            return objectMapper.convertValue(snapshot, objectMapper.getTypeFactory().constructCollectionType(List.class, elementType));
+        } catch (JsonProcessingException | IllegalArgumentException ignored) {
+            return List.of();
         }
     }
 }

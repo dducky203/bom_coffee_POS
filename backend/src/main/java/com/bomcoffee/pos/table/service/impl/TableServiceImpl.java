@@ -5,6 +5,8 @@ import com.bomcoffee.pos.common.enums.TableType;
 import com.bomcoffee.pos.common.exception.BusinessException;
 import com.bomcoffee.pos.common.exception.ResourceNotFoundException;
 import com.bomcoffee.pos.notification.NotificationService;
+import com.bomcoffee.pos.qr.QrSessionLifecycleService;
+import com.bomcoffee.pos.table.dto.PublicQrTable;
 import com.bomcoffee.pos.notification.dto.TableStatusNotificationDTO;
 import com.bomcoffee.pos.table.controller.TableController.TableRequest;
 import com.bomcoffee.pos.table.entity.RestaurantTable;
@@ -32,6 +34,7 @@ public class TableServiceImpl implements TableService {
     private final ZoneRepository zoneRepository;
     private final NotificationService notificationService;
     private final JdbcTemplate jdbc;
+    private final QrSessionLifecycleService qrSessions;
 
     @Override
     @Transactional(readOnly = true)
@@ -61,6 +64,26 @@ public class TableServiceImpl implements TableService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public PublicQrTable resolvePublicQr(String token) {
+        return toPublicQrTable(getTableByQrToken(token));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PublicQrTable resolvePublicTable(Long id) {
+        RestaurantTable table = getTableById(id);
+        if (!table.isActive() || Boolean.FALSE.equals(table.getQrEnabled())) {
+            throw new BusinessException("Mã QR của bàn đang tạm ngừng hoạt động", "QR_DISABLED");
+        }
+        return toPublicQrTable(table);
+    }
+
+    private PublicQrTable toPublicQrTable(RestaurantTable table) {
+        return new PublicQrTable(table.getId(), table.getName(), table.getType(), table.getStatus(), table.getQrToken());
+    }
+
+    @Override
     public RestaurantTable regenerateQrToken(Long id) {
         RestaurantTable table = findTable(id);
         table.setQrToken(UUID.randomUUID().toString().replace("-", ""));
@@ -74,10 +97,7 @@ public class TableServiceImpl implements TableService {
     public RestaurantTable setQrEnabled(Long id, boolean enabled) {
         RestaurantTable table = findTable(id);
         table.setQrEnabled(enabled);
-        if (!enabled) {
-            jdbc.update("UPDATE table_sessions SET status='CLOSED',closed_at=NOW(6) WHERE table_id=? AND status IN ('ACTIVE','PAYMENT_REQUESTED')", id);
-            notificationService.broadcastTableUpdate(id, Map.of("type", "QR_SESSION_CLOSED"));
-        }
+        notificationService.broadcastTableUpdate(id, Map.of("type", "TABLE_SESSION_UPDATED"));
         return tableRepository.save(table);
     }
 
@@ -135,16 +155,16 @@ public class TableServiceImpl implements TableService {
 
     @Override
     public RestaurantTable updateTableStatus(Long id, Map<String, String> body) {
+        TableStatus newStatus = TableStatus.valueOf(body.get("status"));
+        if (newStatus == TableStatus.EMPTY) {
+            qrSessions.requireNoOpenVisitForEmptyTable(id);
+        }
         RestaurantTable table = findTable(id);
         if (!table.isActive()) {
             throw new BusinessException("Bàn đã bị ẩn / vô hiệu", "TABLE_INACTIVE");
         }
-        TableStatus newStatus = TableStatus.valueOf(body.get("status"));
         table.setStatus(newStatus);
         tableRepository.save(table);
-        if (newStatus == TableStatus.EMPTY) {
-            jdbc.update("UPDATE table_sessions SET status='CLOSED',closed_at=NOW(6) WHERE table_id=? AND status IN ('ACTIVE','PAYMENT_REQUESTED')", id);
-        }
         notificationService.broadcastTableStatusUpdate(
                 TableStatusNotificationDTO.builder()
                         .tableId(id)

@@ -39,8 +39,6 @@ export function QrInboxPage() {
   const refresh = () => { client.invalidateQueries({ queryKey: ['qr-requests'] }); client.invalidateQueries({ queryKey: ['qr-help'] }); client.invalidateQueries({ queryKey: ['qr-tables'] }); client.invalidateQueries({ queryKey: ['qr-active-sessions'] }); client.invalidateQueries({ queryKey: ['qr-history'] }) }
   const action = useMutation({
     mutationFn: ({ type, id }) => type === 'open' ? qrApi.open(id)
-      : type === 'reopen' ? qrApi.reopen(id)
-      : type === 'close' ? qrApi.closeSession(id)
       : type === 'ack' ? qrApi.acknowledgeHelp(id)
       : qrApi.completeHelp(id),
     onSuccess: () => { setError(''); refresh() },
@@ -138,11 +136,9 @@ export function QrInboxPage() {
       <h2 className="font-bold">Phiên QR đang mở ({activeSessions.length})</h2>
       <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {activeSessions.map(s => <article key={s.id} className="rounded-xl border border-brand-200 dark:border-brand-700 p-3 space-y-2">
-          <div><b>{s.table_name}</b><p className="text-xs text-brand-500">Đơn #{s.order_id} · {s.status === 'PAYMENT_REQUESTED' ? 'Chờ thanh toán' : 'Đang gọi món'}</p></div>
+          <div><b>{s.table_name}</b><p className="text-xs text-brand-500">Đơn #{s.order_id} · {helps.some(help => help.table_id === s.table_id && help.type === 'PAYMENT') ? 'Đã báo thanh toán' : 'Đang phục vụ'}</p></div>
           <div className="flex flex-wrap gap-2">
             <Button onClick={() => navigate(`/dashboard/staff/order/${s.table_id}`)}>Mở đơn / trả bàn</Button>
-            {s.status === 'PAYMENT_REQUESTED' && <Button variant="outline" disabled={action.isPending} onClick={() => action.mutate({ type: 'reopen', id: s.table_id })}>Mở gọi món</Button>}
-            <Button variant="outline" disabled={action.isPending} onClick={() => { if (window.confirm('Đóng phiên QR và từ chối yêu cầu chưa duyệt? Để trả bàn, hãy mở đơn của bàn.')) action.mutate({ type: 'close', id: s.table_id }) }}>Đóng phiên QR</Button>
           </div>
         </article>)}
         {!activeSessions.length && <p className="text-sm text-brand-500">Chưa có phiên QR đang mở.</p>}
@@ -268,7 +264,7 @@ export function QrInboxPage() {
         {!requests.length && <p className="text-brand-500">Chưa có yêu cầu mới.</p>}
       </div>
     </section>
-    <section><h2 className="font-bold text-lg mb-3 flex gap-2"><Bell size={20} />Yêu cầu hỗ trợ ({helps.length})</h2><div className="grid md:grid-cols-2 gap-3">{helps.map(h => <div key={h.id} className="rounded-xl bg-white dark:bg-brand-800 border border-brand-200 p-4 flex justify-between gap-3"><div><b>{h.table_name}</b><p className="text-xs text-brand-500">{h.status === 'ACKNOWLEDGED' ? 'Đã tiếp nhận' : 'Chờ tiếp nhận'} · {waitMinutes(h.created_at, now)} phút</p><p className="text-sm">{({ CALL_STAFF: 'Gọi nhân viên', PAYMENT: 'Yêu cầu thanh toán', CANCEL_ITEM: 'Yêu cầu hủy món', OTHER: 'Hỗ trợ khác' })[h.type] || h.type}</p>{h.note && <p className="mt-1 text-sm text-brand-600">{h.note}</p>}</div><div className="flex flex-col gap-2">{h.status === 'PENDING' && <Button variant="outline" disabled={action.isPending} onClick={() => action.mutate({ type: 'ack', id: h.id })}>Tiếp nhận</Button>}<Button variant="outline" disabled={action.isPending} onClick={() => action.mutate({ type: 'help', id: h.id })}>Đã xử lý</Button>{h.type === 'PAYMENT' && <Button variant="outline" onClick={() => action.mutate({ type: 'reopen', id: h.table_id })}>Mở gọi món</Button>}</div></div>)}</div></section>
+    <section><h2 className="font-bold text-lg mb-3 flex gap-2"><Bell size={20} />Yêu cầu hỗ trợ ({helps.length})</h2><div className="grid md:grid-cols-2 gap-3">{helps.map(h => <div key={h.id} className="rounded-xl bg-white dark:bg-brand-800 border border-brand-200 p-4 flex justify-between gap-3"><div><b>{h.table_name}</b><p className="text-xs text-brand-500">{h.status === 'ACKNOWLEDGED' ? 'Đã tiếp nhận' : 'Chờ tiếp nhận'} · {waitMinutes(h.created_at, now)} phút</p><p className="text-sm">{({ CALL_STAFF: 'Gọi nhân viên', PAYMENT: 'Yêu cầu thanh toán', CANCEL_ITEM: 'Yêu cầu hủy món', OTHER: 'Hỗ trợ khác' })[h.type] || h.type}</p>{h.note && <p className="mt-1 text-sm text-brand-600">{h.note}</p>}</div><div className="flex flex-col gap-2">{h.status === 'PENDING' && <Button variant="outline" disabled={action.isPending} onClick={() => action.mutate({ type: 'ack', id: h.id })}>Tiếp nhận</Button>}<Button variant="outline" disabled={action.isPending} onClick={() => action.mutate({ type: 'help', id: h.id })}>Đã xử lý</Button></div></div>)}</div></section>
     <QrHistoryPanel tables={tables} products={products} />
   </div>
 }
