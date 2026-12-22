@@ -61,8 +61,8 @@ export function getValidToken() {
 }
 
 
-// const API_BASE_URL = (import.meta.env.VITE_API_URL || 'https://bom-coffee-pos.onrender.com/api/v1').replace(/\/$/, '')
-const API_BASE_URL = 'http://localhost:8080/api/v1'
+const API_BASE_URL = (import.meta.env.VITE_API_URL || 'https://bom-coffee-pos.onrender.com/api/v1').replace(/\/$/, '')
+// const API_BASE_URL = 'http://localhost:8080/api/v1'
 
 export const api = axios.create({ baseURL: API_BASE_URL })
 
