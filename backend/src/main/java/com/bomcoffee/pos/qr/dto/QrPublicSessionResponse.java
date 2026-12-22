@@ -22,7 +22,7 @@ public record QrPublicSessionResponse(
         boolean allowStaffCall,
         boolean allowPaymentRequest
 ) {
-    public record Session(Long id, Long tableId, String tableName, Long orderId, String status) {
+    public record Session(Long id, Long tableId, String tableName, Long orderId, String status, String tableStatus) {
         @JsonProperty("accessToken")
         @JsonInclude(JsonInclude.Include.ALWAYS)
         public String accessToken() {

@@ -5,9 +5,13 @@ import com.bomcoffee.pos.category.entity.Category;
 import com.bomcoffee.pos.common.enums.*;
 import com.bomcoffee.pos.common.exception.BusinessException;
 import com.bomcoffee.pos.kds.service.impl.KdsServiceImpl;
+import com.bomcoffee.pos.kds.dto.PreparationRequest;
 import com.bomcoffee.pos.notification.NotificationService;
+import com.bomcoffee.pos.order.controller.OrderController.AddItemRequest;
+import com.bomcoffee.pos.order.controller.OrderController.SubmitOrderRequest;
 import com.bomcoffee.pos.order.entity.*;
 import com.bomcoffee.pos.order.repository.*;
+import com.bomcoffee.pos.order.service.impl.OrderServiceImpl;
 import com.bomcoffee.pos.payment.controller.PaymentController.*;
 import com.bomcoffee.pos.payment.repository.PaymentRepository;
 import com.bomcoffee.pos.payment.service.impl.PaymentServiceImpl;
@@ -32,6 +36,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.math.BigDecimal;
 import java.time.*;
 import java.util.*;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.*;
 
 @DataJpaTest(showSql = false, properties = {
@@ -41,7 +47,7 @@ import static org.junit.jupiter.api.Assertions.*;
         "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect",
         "spring.jpa.hibernate.ddl-auto=create-drop", "spring.flyway.enabled=false"
 })
-@Import({PaymentServiceImpl.class, KdsServiceImpl.class, QrSessionLifecycleRepository.class, QrSessionLifecycleService.class})
+@Import({PaymentServiceImpl.class, OrderServiceImpl.class, KdsServiceImpl.class, QrSessionLifecycleRepository.class, QrSessionLifecycleService.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class CheckoutPreparationTest {
     @Autowired EntityManager em;
@@ -52,6 +58,7 @@ class CheckoutPreparationTest {
     @Autowired PaymentRepository payments;
     @Autowired TableRepository tables;
     @Autowired PaymentServiceImpl service;
+    @Autowired OrderServiceImpl ordering;
     @Autowired KdsServiceImpl kds;
     @Autowired JdbcTemplate db;
     @MockBean BilliardService billiard;
@@ -73,6 +80,70 @@ class CheckoutPreparationTest {
     private CheckoutRequest request(String amount) {
         var detail = new PaymentDetail(); detail.setMethod(PaymentMethod.CASH); detail.setAmount(new BigDecimal(amount));
         var request = new CheckoutRequest(); request.setDiscountAmount(BigDecimal.ZERO); request.setPayments(List.of(detail)); return request;
+    }
+
+    @Test void takeawayRequiresNameAndKeepsSimultaneousOrdersSeparate() throws Exception {
+        var table = new TransactionTemplate(manager).execute(tx -> {
+            var counter = new RestaurantTable();
+            counter.setName("Mang về");
+            counter.setType(TableType.DRINK);
+            em.persist(counter);
+            return counter;
+        });
+        var productId = seed(1, 0).getItems().getFirst().getProduct().getId();
+        var invalid = takeawayRequest(table.getId(), productId, "  ");
+        assertEquals("TAKEAWAY_CUSTOMER_NAME_REQUIRED",
+                assertThrows(BusinessException.class, () -> ordering.submitOrder(invalid, null)).getErrorCode());
+
+        Order first;
+        Order second;
+        try (var worker = Executors.newFixedThreadPool(2)) {
+            var firstCall = worker.submit(() -> ordering.submitOrder(takeawayRequest(table.getId(), productId, " Lan "), null));
+            var secondCall = worker.submit(() -> ordering.submitOrder(takeawayRequest(table.getId(), productId, "Minh"), null));
+            first = firstCall.get(10, TimeUnit.SECONDS);
+            second = secondCall.get(10, TimeUnit.SECONDS);
+        }
+        assertNotEquals(first.getId(), second.getId());
+        assertEquals("Lan", first.getCustomerName());
+        assertEquals("Minh", second.getCustomerName());
+        assertEquals(2, ordering.getTakeawayQueue(table.getId()).size());
+        assertNull(ordering.getActiveOrderByTable(table.getId()));
+
+        var add = takeawayRequest(table.getId(), productId, "Lan");
+        add.setOrderId(first.getId());
+        ordering.submitOrder(add, null);
+        assertEquals(2, items.findByOrderId(first.getId()).size());
+        assertEquals(1, items.findByOrderId(second.getId()).size());
+
+        service.prepay(first.getId(), request("20"), null);
+        assertEquals(TableStatus.SERVING, tables.findById(table.getId()).orElseThrow().getStatus());
+        assertEquals(OrderStatus.COMPLETED, ordering.getTakeawayQueue(table.getId()).stream()
+                .filter(row -> row.id().equals(first.getId())).findFirst().orElseThrow().status());
+        assertThrows(BusinessException.class, () -> ordering.submitOrder(add, null));
+        ordering.cancelOrder(second.getId(), null);
+        assertEquals(TableStatus.EMPTY, tables.findById(table.getId()).orElseThrow().getStatus());
+        assertEquals(List.of(first.getId()), ordering.getTakeawayQueue(table.getId()).stream().map(row -> row.id()).toList());
+        var handoff = new PreparationRequest();
+        handoff.setAction("SERVE");
+        handoff.setItems(items.findByOrderId(first.getId()).stream().map(item -> {
+            var allocation = new PreparationRequest.Allocation();
+            allocation.setItemId(item.getId());
+            allocation.setQuantity(item.getQuantity());
+            allocation.setExpectedVersion(item.getVersion());
+            return allocation;
+        }).toList());
+        kds.prepare(handoff, null);
+        assertTrue(ordering.getTakeawayQueue(table.getId()).isEmpty());
+    }
+
+    private SubmitOrderRequest takeawayRequest(Long tableId, Long productId, String name) {
+        var line = new AddItemRequest();
+        line.setProductId(productId);
+        var request = new SubmitOrderRequest();
+        request.setTableId(tableId);
+        request.setCustomerName(name);
+        request.setItems(List.of(line));
+        return request;
     }
 
     @Test void checkoutCancelsOnlyUndeliveredQuantityAndBillsDeliveredPart() {

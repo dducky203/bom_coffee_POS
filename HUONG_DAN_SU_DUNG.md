@@ -107,7 +107,8 @@ Hệ thống hỗ trợ 4 vai trò chính:
 - Trạng thái thẻ:
   - **Tạo đơn mới**: chưa có đơn mở.
   - **Đang có đơn**: đang phục vụ / có order chưa đóng.
-- Nhấp thẻ → vào màn Order như bàn thường.
+- Nhấp thẻ để xem các đơn mang về đang mở, hoặc chọn **Tạo đơn mang về**. Nhập tên khách trước khi gửi món. Mỗi lượt tạo mới có mã đơn riêng, kể cả khi hai khách cùng tên.
+- Chọn đúng tên và mã đơn trong danh sách để gọi thêm món, xác nhận đã giao, thanh toán hoặc hủy. Bạn có thể tạo đơn cho khách tiếp theo khi đơn trước vẫn đang mở. Đơn trả trước vẫn hiện trong danh sách cần xử lý cho đến khi giao đủ món.
 
 > 💡 Nếu chưa thấy thẻ mang về: Admin tạo bàn tên **`Mang về`**, loại **Bàn nước** tại **Quản lý bàn** (`/tables`), hoặc chạy SQL:
 >
@@ -169,6 +170,7 @@ Tìm bằng tên món, tên bàn hoặc mã đơn. KDS mở ngay danh sách đã
 Khi hết nguyên liệu / không làm được món:
 
 1. Tại đúng dòng món của bàn, nhấn **Hủy món**. Mỗi dòng chỉ có một nút hủy; không có nút hủy cả nhóm ở đầu thẻ. Chỉ áp dụng cho hóa đơn đang mở.
+   Sau khi xác nhận, hộp thoại đóng và dòng đang hủy tạm khóa. Bạn vẫn có thể thao tác trên các dòng món khác.
 2. Kiểm tra danh sách bàn, mã đơn và số lượng trong cửa sổ xác nhận. Nếu món đã được nhận pha/đã xong, cần trao đổi với phục vụ trước khi xác nhận hủy.
 3. Món rời hàng chờ, được tra cứu tại **Lịch sử → Đã hủy**, **tiền bị trừ khỏi hóa đơn**. Hủy theo cả dòng món, không ảnh hưởng các bàn khác nếu chỉ chọn dòng của một bàn.
 4. Phục vụ / thu ngân thông báo khách và **order món khác** trên màn Order (đơn vẫn mở).
@@ -249,6 +251,7 @@ Trên màn Order, khối **Món đã gửi bếp**:
 
 - Badge trạng thái: Đã nhận / Đã xong (dữ liệu cũ) / Đã phục vụ…
 - **`Đã giao N`**: xác nhận đã bưng đủ số món của dòng đó ra bàn. **Đã giao tất cả** áp dụng cho các dòng chưa giao đang hiển thị. Không cần chờ pha chế bấm xong trên KDS.
+- Khi một dòng đang được cập nhật, bạn vẫn có thể xử lý các dòng khác. Nút **Thanh toán & trả bàn** mở lại sau khi đơn đã đồng bộ.
 - **`Ra tất cả`**: xác nhận bưng hết các món chưa ra.
 
 ### ❌ 4. Hủy 1 Món (Hết Hàng / Khách Đổi Món)
@@ -403,7 +406,7 @@ Dành cho **ADMIN**.
 
 1. **Trình duyệt**: ưu tiên **Chrome** hoặc **Edge** để TTS tiếng Việt ổn định.
 2. **Âm thanh KDS**: lần đầu cần tương tác (click / bật âm thanh) để trình duyệt cho phép phát loa.
-3. **Order mang về**: luôn dùng bàn tên `Mang về` (type `DRINK`); mỗi lúc chỉ nên có **một đơn OPEN** trên thẻ này — thanh toán / trả bàn / hủy đơn xong mới tạo đơn mang về tiếp theo cho rõ ràng.
+3. **Order mang về** dùng chung quầy `Mang về` nhưng mỗi khách có một đơn riêng. Quầy vẫn hiện **Đang có đơn** cho tới khi các đơn đang mở đã được thanh toán hoặc hủy.
 4. **Bi-a + nước**: nên gắn cùng một bàn để tiền giờ và đồ uống gom một hóa đơn.
 5. **Hủy món ≠ Hủy đơn**:
    - Icon **`✕`** = hủy **1 món** (hết hàng / đổi món) → bàn vẫn phục vụ, order món khác được.
@@ -412,13 +415,23 @@ Dành cho **ADMIN**.
 
 # Gọi món bằng QR
 
+Dữ liệu mẫu có 12 bàn nước, từ **Bàn 1** đến **Bàn 12**. Migration [V16](backend/src/main/resources/db/migration/V16__add_drink_tables_8_to_12.sql) bổ sung tên bàn còn thiếu trong nhóm **Bàn 8–12** vào **Sân ngoài**, mỗi bàn 4 chỗ và có QR riêng. Link gọi món dùng ID của bàn. Mở **Quản lý bàn** để lấy đúng link QR.
+
 1. Quản trị vào **Quản lý bàn**, chọn **Mã QR** để xem, in, sao chép đường dẫn, tắt hoặc tạo lại mã của từng bàn.
-2. Nhân viên mở **Đơn khách tự gọi**, chọn bàn để mở phiên QR cho lượt khách hiện tại. Thao tác này tạo đơn đang mở nếu bàn chưa có đơn. Đọc mã PIN 6 số hiện trên màn hình cho khách tại bàn; nếu mở lại phiên cũ mà PIN không hiện, dùng **Tạo lại PIN**.
-3. Khách quét QR bằng điện thoại, nhập PIN rồi chọn món và gửi yêu cầu. Khách có thể sửa tùy chọn/ghi chú trong giỏ, tăng giảm số lượng hoặc xóa toàn bộ. Món chờ duyệt chưa tính vào hóa đơn hoặc chuyển xuống pha chế. Sau 5 lần nhập PIN sai, bàn tạm khóa trong 2 phút.
+2. Khách quét QR để xem menu. Nhân viên cũng có thể mở phiên từ **Đơn khách tự gọi**. Khi bàn chưa có khách đang được phục vụ, việc mở phiên hoặc xem menu vẫn giữ bàn **Trống** trên sơ đồ.
+3. Sau khi khách **gửi yêu cầu gọi món thành công**, bàn chuyển sang **Đang phục vụ**. Khách có thể sửa tùy chọn, ghi chú và số lượng trong giỏ trước khi gửi. Món chờ duyệt chỉ được cộng vào hóa đơn và chuyển xuống pha chế sau khi xác nhận.
+   Các topping đã chọn hiển thị dưới tên món trong giỏ hàng và trong hộp xác nhận gửi món. Tạm tính đã bao gồm phụ thu topping.
+   Trong **Món đã gọi**, khách theo dõi trạng thái bằng nhãn màu. Màu vàng là chờ xác nhận, xanh lá là đã xác nhận, xanh dương là xác nhận một phần và đỏ là từ chối hoặc hủy.
+   Món đã xác nhận hiển thị trong một thẻ cùng với giá và tiến độ pha chế hoặc phục vụ. Món chưa được nhận vẫn hiển thị riêng cùng lý do nếu có.
+   Thời gian chờ của yêu cầu món và yêu cầu hỗ trợ được tính từ thời điểm hệ thống ghi nhận.
 4. Nhân viên vào **Đơn khách tự gọi** để xác nhận toàn bộ, bỏ chọn các dòng không phục vụ để xác nhận một phần, hoặc từ chối và nhập lý do. Bàn có yêu cầu QR chờ duyệt được đánh dấu vàng trên **Sơ đồ bàn**; chạm vào bàn sẽ mở danh sách duyệt. Sau khi xác nhận, món được thêm vào đơn hiện tại của bàn và chuyển KDS theo nghiệp vụ sẵn có.
 5. Khách xem giá, tổng hóa đơn, trạng thái từng món và số lượng đã pha/đã phục vụ trong mục **Đã gọi**. Mục **Hỗ trợ** cho phép gọi nhân viên, xin hủy món, gửi yêu cầu khác hoặc yêu cầu thanh toán. Nhân viên bấm **Tiếp nhận**, sau đó **Đã xử lý**; khách thấy trạng thái mới trên điện thoại.
-6. Nhân viên thanh toán trong POS. Yêu cầu món đang chờ phải được xử lý trước khi chốt tiền. Thanh toán thành công sẽ đóng phiên QR; khách cũ không thể gửi thêm. Có thể **Mở gọi món** nếu khách chưa thanh toán, hoặc **Đóng phiên QR** thủ công khi cần.
+6. Khi khách rời bàn, nhân viên dùng **Đóng phiên QR** nếu khách chỉ xem menu. Với bàn đã có đơn, dùng **Mở đơn / trả bàn** để kết thúc lượt khách và đóng phiên QR.
 7. Quản trị cấu hình chế độ duyệt, âm báo, quyền gọi thêm/xem tổng/gọi nhân viên/yêu cầu thanh toán, giới hạn món và giá trị, giãn cách gửi yêu cầu, thời hạn token ở đầu trang **Đơn khách tự gọi**. Mặc định duyệt thủ công. Quản trị có thể đánh dấu món **Tạm hết món** trong **Món & giá bán**.
-8. Lịch sử yêu cầu QR có bộ lọc bàn, ngày, trạng thái và phân trang trong **Đơn khách tự gọi**. **Báo cáo doanh thu** hiển thị tỷ lệ đơn dùng QR, thời gian duyệt/pha chế và doanh thu theo nguồn; doanh thu chỉ tính hóa đơn đã thanh toán.
 
-Trước khi in QR, bắt buộc đặt `VITE_PUBLIC_ORDER_URL` thành địa chỉ HTTPS công khai của frontend. Cấu hình `VITE_API_URL`, `VITE_WS_URL` và các biến backend theo [.env.example](.env.example). Frontend và backend phải truy cập được từ điện thoại khách qua Wi-Fi và mạng di động. Cập nhật database qua Flyway V6–V15 trước khi dùng QR; xem [runbook triển khai](docs/QR_SELF_ORDERING_RUNBOOK.md).
+   Số cạnh **Đơn khách tự gọi** là số bàn có yêu cầu chờ duyệt. Khi bật **Âm báo đơn mới**, dashboard đọc “Bàn … có đơn mới” lúc bàn gửi yêu cầu đầu tiên. Các yêu cầu tiếp theo được gom vào cùng thông báo cho đến khi nhân viên xử lý hết yêu cầu chờ của bàn. Với đơn tự xác nhận, lời báo phát khi khách gửi thành công. Khi nhận món QR, KDS đọc tên bàn và món cần pha. Nếu trình duyệt yêu cầu tương tác để phát âm thanh, hãy chạm hoặc bấm một lần trên dashboard.
+8. Mở **Hỗ trợ QR** trên thanh điều hướng để tiếp nhận hoặc xử lý yêu cầu hỗ trợ. Chuyển sang **Lịch sử yêu cầu QR** để lọc theo bàn, ngày và trạng thái. Số trên thanh điều hướng cho biết yêu cầu món đang chờ duyệt và yêu cầu hỗ trợ đang chờ tiếp nhận.
+9. Chọn **Bật thông báo máy** trong **Hỗ trợ QR** và cấp quyền cho trình duyệt. Khi POS vẫn mở trên trình duyệt máy tính, yêu cầu mới có thể hiện trong khu vực thông báo của hệ điều hành lúc bạn đang ở tab hoặc ứng dụng khác. Nhấn thông báo để mở đúng màn hình xử lý.
+10. **Báo cáo doanh thu** hiển thị tỷ lệ đơn dùng QR, thời gian duyệt/pha chế và doanh thu theo nguồn. Báo cáo doanh thu chỉ tính hóa đơn đã thanh toán.
+
+Trước khi in QR, bắt buộc đặt `VITE_PUBLIC_ORDER_URL` thành địa chỉ HTTPS công khai của frontend. Cấu hình `VITE_API_URL`, `VITE_WS_URL` và các biến backend theo [.env.example](.env.example). Frontend và backend phải truy cập được từ điện thoại khách qua Wi-Fi và mạng di động. Migration [V17](backend/src/main/resources/db/migration/V17__reset_tables_with_only_an_idle_qr_visit.sql) đưa các bàn bị đánh dấu do lượt quét QR cũ về **Trống** khi đơn chưa phát sinh món, yêu cầu gọi món hoặc thanh toán.

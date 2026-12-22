@@ -1,16 +1,12 @@
 import React, { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useOutletContext } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { tablesQuery } from '../../shared/lib/queries'
 import { Coffee, ShoppingBag, Search } from 'lucide-react'
 import { Skeleton } from '../../shared/components/Loading'
 import { qrApi } from '../../shared/lib/api'
 
-const TAKEAWAY_NAME = 'Mang về'
-
-function isTakeawayTable(table) {
-  return (table?.name || '').trim().toLowerCase() === TAKEAWAY_NAME.toLowerCase()
-}
+import { isTakeawayTable } from './takeaway'
 
 export function TableMapPage() {
   const [filter, setFilter] = useState('ALL')
@@ -18,7 +14,11 @@ export function TableMapPage() {
   const [zoneFilter, setZoneFilter] = useState('ALL')
   const [search, setSearch] = useState('')
   const navigate = useNavigate()
-  const { data: tables = [], isLoading, error, refetch } = useQuery(tablesQuery)
+  const { realtimeConnected = false } = useOutletContext() || {}
+  const { data: tables = [], isLoading, error, refetch } = useQuery({
+    ...tablesQuery,
+    refetchInterval: realtimeConnected ? false : 5000,
+  })
   const { data: qrRequests = [] } = useQuery({ queryKey: ['qr-requests'], queryFn: qrApi.requests, refetchInterval: 10000 })
   const qrPendingByTable = useMemo(() => qrRequests.reduce((counts, request) => {
     counts[request.table_id] = (counts[request.table_id] || 0) + 1
@@ -162,7 +162,7 @@ export function TableMapPage() {
               <span className={`text-xs font-semibold ${
                 takeawayTable.status === 'SERVING' ? 'text-white' : 'text-emerald-600 dark:text-emerald-400'
               }`}>
-                {takeawayTable.status === 'SERVING' ? 'Đang có đơn' : 'Tạo đơn mới'}
+                Xem hoặc tạo đơn
               </span>
             </div>
           </button>

@@ -58,19 +58,19 @@ export function formatDuration(seconds) {
 
 /**
  * Parse datetime từ backend.
- * LocalDateTime Jackson thường trả "2026-09-11T22:12:44" (không có Z) = giờ tường của máy chủ/quán.
- * Không được gắn 'Z' (UTC) vì sẽ lệch +7h và làm đồng hồ bi-a đứng ở 00:00:00.
+ * LocalDateTime không có offset mặc định được đọc theo giờ địa phương.
+ * Truyền defaultOffset nếu nguồn dữ liệu quy định múi giờ cho mốc không có offset.
  */
-export function parseServerDate(value) {
+export function parseServerDate(value, defaultOffset = '') {
   if (!value) return null
   if (value instanceof Date) return value
   if (typeof value === 'number') return new Date(value)
   if (typeof value === 'string') {
     const trimmed = value.trim().replace(' ', 'T')
-    // Đã có timezone (Z hoặc +07:00) → parse chuẩn
-    if (/([zZ]|[+-]\d{2}:?\d{2})$/.test(trimmed)) {
-      const withTz = new Date(trimmed)
-      return Number.isNaN(withTz.getTime()) ? null : withTz
+    const hasOffset = /([zZ]|[+-]\d{2}:?\d{2})$/.test(trimmed)
+    if (hasOffset || defaultOffset) {
+      const dated = new Date(hasOffset ? trimmed : trimmed + defaultOffset)
+      return Number.isNaN(dated.getTime()) ? null : dated
     }
     // Không timezone: coi là giờ địa phương (VN). Chrome: new Date('YYYY-MM-DDTHH:mm:ss') = local
     const local = new Date(trimmed)

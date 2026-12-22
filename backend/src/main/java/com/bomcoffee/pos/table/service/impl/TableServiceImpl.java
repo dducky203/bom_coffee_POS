@@ -57,7 +57,7 @@ public class TableServiceImpl implements TableService {
     public RestaurantTable getTableByQrToken(String token) {
         RestaurantTable table = tableRepository.findByQrToken(token)
                 .orElseThrow(() -> new BusinessException("Mã QR không hợp lệ", "INVALID_QR"));
-        if (!table.isActive() || Boolean.FALSE.equals(table.getQrEnabled())) {
+        if (table.isTakeaway() || !table.isActive() || Boolean.FALSE.equals(table.getQrEnabled())) {
             throw new BusinessException("Mã QR này hiện không hoạt động. Vui lòng liên hệ nhân viên.", "QR_DISABLED");
         }
         return table;
@@ -73,7 +73,7 @@ public class TableServiceImpl implements TableService {
     @Transactional(readOnly = true)
     public PublicQrTable resolvePublicTable(Long id) {
         RestaurantTable table = getTableById(id);
-        if (!table.isActive() || Boolean.FALSE.equals(table.getQrEnabled())) {
+        if (table.isTakeaway() || !table.isActive() || Boolean.FALSE.equals(table.getQrEnabled())) {
             throw new BusinessException("Mã QR của bàn đang tạm ngừng hoạt động", "QR_DISABLED");
         }
         return toPublicQrTable(table);

@@ -46,7 +46,7 @@ export function buildOrderAnnounceText({ tableName, items = [] } = {}, kind = 'n
   const lines = (items || []).map(itemLine).filter(Boolean)
   const head = kind === 'pending'
     ? `Có đơn chờ pha chế tại ${table}`
-    : `${table} có đơn mới`
+    : `${table} ${items?.some(item => item?.source === 'CUSTOMER_QR') ? 'có món cần pha' : 'có đơn mới'}`
 
   if (!lines.length) {
     const count = (items || []).reduce((sum, item) => sum + (Number(item?.quantity) || 1), 0) || 1

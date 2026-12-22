@@ -12,6 +12,7 @@ import com.bomcoffee.pos.order.service.impl.OrderServiceImpl;
 import com.bomcoffee.pos.payment.service.PaymentService;
 import com.bomcoffee.pos.product.entity.Product;
 import com.bomcoffee.pos.product.repository.*;
+import com.bomcoffee.pos.qr.QrSessionLifecycleService;
 import com.bomcoffee.pos.table.entity.RestaurantTable;
 import com.bomcoffee.pos.table.repository.TableRepository;
 import org.junit.jupiter.api.Test;
@@ -36,6 +37,7 @@ class OrderPreparationTest {
     @Mock PaymentService payments;
     @Mock BilliardSessionRepository billiard;
     @Mock JdbcTemplate jdbc;
+    @Mock QrSessionLifecycleService qrSessions;
     @InjectMocks OrderServiceImpl service;
 
     private OrderItem existing(OrderItemStatus status) {
@@ -90,6 +92,7 @@ class OrderPreparationTest {
     @Test void payNowUsesPrepaymentInsteadOfTableReturnCheckout() {
         var existing = existing(OrderItemStatus.IN_PROGRESS);
         when(jdbc.queryForList("SELECT id FROM restaurant_tables WHERE id=? FOR UPDATE", 1L)).thenReturn(List.of(Map.of("id", 1L)));
+        when(tables.findById(1L)).thenReturn(Optional.of(existing.getOrder().getTable()));
         when(orders.findByTableIdAndStatusWithItems(1L, OrderStatus.OPEN)).thenReturn(Optional.of(existing.getOrder()));
         existing.getProduct().setBasePrice(BigDecimal.TEN);
         when(products.findByIdIn(any())).thenReturn(List.of(existing.getProduct()));

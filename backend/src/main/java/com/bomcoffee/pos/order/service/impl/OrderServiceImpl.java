@@ -18,6 +18,7 @@ import com.bomcoffee.pos.payment.controller.PaymentController;
 import com.bomcoffee.pos.payment.controller.PaymentController.CheckoutRequest;
 import com.bomcoffee.pos.payment.service.PaymentService;
 import com.bomcoffee.pos.order.entity.Order;
+import com.bomcoffee.pos.order.dto.TakeawayOrderSummary;
 import com.bomcoffee.pos.order.entity.OrderItem;
 import com.bomcoffee.pos.order.repository.OrderItemRepository;
 import com.bomcoffee.pos.order.repository.OrderRepository;
@@ -68,9 +69,21 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     public Order getActiveOrderByTable(Long tableId) {
+        if (tableRepository.findById(tableId).filter(RestaurantTable::isTakeaway).isPresent()) {
+            return null;
+        }
         Order order = getOpenOrderGraphByTable(tableId);
         initializeOrder(order);
         return order;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<TakeawayOrderSummary> getTakeawayQueue(Long tableId) {
+        if (!findTable(tableId).isTakeaway()) {
+            throw new BusinessException("Bàn này không phải quầy mang về.", "NOT_TAKEAWAY_TABLE");
+        }
+        return orderRepository.findTakeawayQueue(tableId);
     }
 
     @Override
@@ -88,11 +101,16 @@ public class OrderServiceImpl implements OrderService {
     @Override
     public Order createOrder(CreateOrderRequest req, User currentUser) {
         lockTableForOrder(req.getTableId());
-        Order existing = getOpenOrderGraphByTable(req.getTableId());
-        if (existing != null) {
-            return existing;
+        RestaurantTable table = findTable(req.getTableId());
+        if (!table.isTakeaway()) {
+            Order existing = getOpenOrderGraphByTable(req.getTableId());
+            if (existing != null) {
+                qrSessions.attachWaitingVisit(table.getId(), existing.getId());
+                if (table.getStatus() != TableStatus.SERVING) markServing(table);
+                return existing;
+            }
         }
-        return createNewOrder(req.getTableId(), req.getPreviousOrderId(), currentUser);
+        return createNewOrder(table, req.getPreviousOrderId(), req.getCustomerName(), currentUser);
     }
 
     @Override
@@ -101,11 +119,8 @@ public class OrderServiceImpl implements OrderService {
             throw new BusinessException("Chưa có món trong order", "EMPTY_ORDER");
         }
         lockTableForOrder(req.getTableId());
-        Order order = getOpenOrderGraphByTable(req.getTableId());
-        if (order == null) {
-            order = createNewOrder(req.getTableId(), null, currentUser);
-        }
-        applyCustomerName(order, req.getCustomerName());
+        RestaurantTable table = findTable(req.getTableId());
+        Order order = resolveSubmittedOrder(table, req, currentUser);
         addItemsToOrder(order, req.getItems(), currentUser);
         attachOrphanBilliardSessions(order);
         pruneStaleBilliardSessions(order);
@@ -124,15 +139,37 @@ public class OrderServiceImpl implements OrderService {
         return getOrderById(order.getId());
     }
 
+    private Order resolveSubmittedOrder(RestaurantTable table, SubmitOrderRequest req, User currentUser) {
+        Order order = null;
+        if (req.getOrderId() != null) {
+            order = loadOrderGraph(req.getOrderId());
+            if (!table.isTakeaway() || order.getTable() == null || !table.getId().equals(order.getTable().getId())) {
+                throw new BusinessException("Đơn không thuộc quầy mang về này.", "INVALID_TAKEAWAY_ORDER");
+            }
+            if (order.getStatus() != OrderStatus.OPEN) {
+                throw new BusinessException("Đơn mang về đã đóng. Hãy tạo đơn mới.", "ORDER_CLOSED");
+            }
+        } else if (!table.isTakeaway()) {
+            order = getOpenOrderGraphByTable(table.getId());
+        }
+        if (order == null) return createNewOrder(table, null, req.getCustomerName(), currentUser);
+        order.applyCustomerName(req.getCustomerName());
+        if (!table.isTakeaway()) qrSessions.attachWaitingVisit(table.getId(), order.getId());
+        if (table.getStatus() != TableStatus.SERVING) markServing(table);
+        return order;
+    }
+
     private void lockTableForOrder(Long tableId) {
         if (tableId == null || jdbc.queryForList("SELECT id FROM restaurant_tables WHERE id=? FOR UPDATE", tableId).isEmpty())
             throw new ResourceNotFoundException("Table", tableId);
     }
 
-    private Order createNewOrder(Long tableId, Long previousOrderId, User currentUser) {
-        RestaurantTable table = tableRepository.findById(tableId)
+    private RestaurantTable findTable(Long tableId) {
+        return tableRepository.findById(tableId)
                 .orElseThrow(() -> new ResourceNotFoundException("Table", tableId));
+    }
 
+    private Order createNewOrder(RestaurantTable table, Long previousOrderId, String customerName, User currentUser) {
         Order previousOrder = null;
         if (previousOrderId != null) {
             previousOrder = orderRepository.findById(previousOrderId)
@@ -144,6 +181,7 @@ public class OrderServiceImpl implements OrderService {
 
         Order order = new Order();
         order.setTable(table);
+        order.applyCustomerName(customerName);
         order.setStaff(currentUser);
         order.setPreviousOrder(previousOrder);
         order.setStatus(OrderStatus.OPEN);
@@ -152,6 +190,14 @@ public class OrderServiceImpl implements OrderService {
         order.setFinalAmount(BigDecimal.ZERO);
         Order saved = orderRepository.save(order);
 
+        if (!table.isTakeaway()) qrSessions.attachWaitingVisit(table.getId(), saved.getId());
+        markServing(table);
+        attachOrphanBilliardSessions(saved);
+        pruneStaleBilliardSessions(saved);
+        return saved;
+    }
+
+    private void markServing(RestaurantTable table) {
         table.setStatus(TableStatus.SERVING);
         tableRepository.save(table);
         notificationService.broadcastTableStatusUpdate(
@@ -160,25 +206,12 @@ public class OrderServiceImpl implements OrderService {
                 .status(TableStatus.SERVING)
                 .build()
         );
-        attachOrphanBilliardSessions(saved);
-        pruneStaleBilliardSessions(saved);
-        return saved;
-    }
-
-    private void applyCustomerName(Order order, String customerName) {
-        if (order == null || customerName == null) {
-            return;
-        }
-        String trimmed = customerName.trim();
-        if (trimmed.isEmpty()) {
-            return;
-        }
-        order.setCustomerName(trimmed.length() > 100 ? trimmed.substring(0, 100) : trimmed);
     }
 
     @Override
     public OrderItem addItemToOrder(Long orderId, AddItemRequest req, User currentUser) {
         Order order = loadOrderGraph(orderId);
+        order.requireTakeawayName();
         List<OrderItem> saved = addItemsToOrder(order, List.of(req), currentUser);
         return saved.get(0);
     }
@@ -490,12 +523,14 @@ public class OrderServiceImpl implements OrderService {
         if (order.getTable() != null) {
             RestaurantTable table = tableRepository.findById(order.getTable().getId())
                     .orElse(order.getTable());
-            table.setStatus(TableStatus.EMPTY);
+            TableStatus status = table.isTakeaway() && orderRepository.findFirstByTableIdAndStatusOrderById(table.getId(), OrderStatus.OPEN).isPresent()
+                    ? TableStatus.SERVING : TableStatus.EMPTY;
+            table.setStatus(status);
             tableRepository.save(table);
             notificationService.broadcastTableStatusUpdate(
                     TableStatusNotificationDTO.builder()
                             .tableId(table.getId())
-                            .status(TableStatus.EMPTY)
+                            .status(status)
                             .build()
             );
         }

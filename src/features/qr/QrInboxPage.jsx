@@ -1,25 +1,22 @@
 import { useQuery, useQueryClient, useMutation, useMutationState } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Bell, QrCode, RefreshCw } from 'lucide-react'
 import { productApi, qrApi, tableApi, toppingApi } from '../../shared/lib/api'
 import { Button } from '../../shared/components/Button'
-import { formatCurrency, parseServerDate } from '../../shared/lib/utils'
+import { formatCurrency } from '../../shared/lib/utils'
 import { useAuthStore } from '../../app/store'
+import { isTakeawayTable } from '../order/takeaway'
 import { QrSettingsPanel } from './QrSettingsPanel'
-import { QrHistoryPanel } from './QrHistoryPanel'
+import { qrHelpQuery, qrWaitMinutes, QR_SUPPORT_PATH } from './qrStaff'
 
 const requestsKey = ['qr-requests']
 const reviewKey = ['qr-request-review']
+const openKey = ['qr-open-table']
 
 function parseItems(value) {
   try { return typeof value === 'string' ? JSON.parse(value) : value || [] } catch { return [] }
 }
-function waitMinutes(value, now) {
-  const time = parseServerDate(value)?.getTime()
-  return time == null ? 0 : Math.max(0, Math.floor((now - time) / 60000))
-}
-
 export function QrInboxPage() {
   const client = useQueryClient()
   const navigate = useNavigate()
@@ -31,19 +28,30 @@ export function QrInboxPage() {
   const [now, setNow] = useState(Date.now())
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(timer) }, [])
   const { data: requests = [], refetch } = useQuery({ queryKey: requestsKey, queryFn: qrApi.requests, refetchInterval: 5000 })
-  const { data: helps = [] } = useQuery({ queryKey: ['qr-help'], queryFn: qrApi.pendingHelp, refetchInterval: 5000 })
+  const { data: helps = [] } = useQuery(qrHelpQuery)
   const { data: tables = [] } = useQuery({ queryKey: ['qr-tables'], queryFn: tableApi.list })
   const { data: activeSessions = [] } = useQuery({ queryKey: ['qr-active-sessions'], queryFn: qrApi.activeSessions, refetchInterval: 10000 })
   const { data: products = [] } = useQuery({ queryKey: ['qr-products'], queryFn: () => productApi.list() })
   const { data: toppings = [] } = useQuery({ queryKey: ['qr-toppings'], queryFn: () => toppingApi.list() })
-  const refresh = () => { client.invalidateQueries({ queryKey: ['qr-requests'] }); client.invalidateQueries({ queryKey: ['qr-help'] }); client.invalidateQueries({ queryKey: ['qr-tables'] }); client.invalidateQueries({ queryKey: ['qr-active-sessions'] }); client.invalidateQueries({ queryKey: ['qr-history'] }) }
-  const action = useMutation({
-    mutationFn: ({ type, id }) => type === 'open' ? qrApi.open(id)
-      : type === 'ack' ? qrApi.acknowledgeHelp(id)
-      : qrApi.completeHelp(id),
-    onSuccess: () => { setError(''); refresh() },
+  const openTable = useMutation({
+    mutationKey: openKey,
+    mutationFn: ({ id, close }) => close ? qrApi.close(id) : qrApi.open(id),
+    onSuccess: () => Promise.all(['qr-requests', 'qr-help', 'qr-tables', 'qr-active-sessions', 'qr-history']
+      .map(key => client.invalidateQueries({ queryKey: [key] }))),
     onError: e => setError(e.message),
   })
+  const openingTables = useMutationState({
+    filters: { mutationKey: openKey, status: 'pending' },
+    select: mutation => mutation.state.variables.id,
+  })
+  const updateVisit = (id, close = false) => {
+    if (client.isMutating({
+      mutationKey: openKey,
+      predicate: entry => entry.state.variables.id === id,
+    })) return
+    setError('')
+    openTable.mutate({ id, close })
+  }
   const requestsByTable = requests.reduce((groups, request) => {
     const key = String(request.table_id)
     if (!groups[key]) groups[key] = { tableId: request.table_id, tableName: request.table_name, requests: [] }
@@ -125,20 +133,37 @@ export function QrInboxPage() {
     startReview(batch.map(request => ({ type: 'confirm', id: request.id })))
   }
   return <div className="max-w-6xl mx-auto space-y-5 text-brand-900 dark:text-brand-50">
-    <div className="flex items-center justify-between"><div><h1 className="text-2xl font-bold">Đơn khách tự gọi</h1><p className="text-sm text-brand-500">Duyệt yêu cầu trước khi chuyển món xuống pha chế.</p></div><Button variant="outline" onClick={() => refetch()}><RefreshCw size={17} /></Button></div>
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <div><h1 className="text-2xl font-bold">Đơn khách tự gọi</h1><p className="text-sm text-brand-500">Duyệt yêu cầu trước khi chuyển món xuống pha chế.</p></div>
+      <div className="flex items-center gap-2">
+        <Link to={QR_SUPPORT_PATH} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-brand-200 bg-white px-3 text-sm font-semibold dark:border-brand-700 dark:bg-brand-800">
+          <Bell size={17} />Hỗ trợ và lịch sử QR
+        </Link>
+        <Button variant="outline" aria-label="Làm mới yêu cầu gọi món" onClick={() => refetch()}><RefreshCw size={17} /></Button>
+      </div>
+    </header>
     {error && <p role="alert" className="text-red-600">{error}</p>}
     {user?.role === 'ADMIN' && <QrSettingsPanel />}
     <section className="rounded-2xl bg-white dark:bg-brand-800 border border-brand-200 p-4">
       <h2 className="font-bold flex gap-2"><QrCode size={18} />Mở phiên QR cho bàn</h2>
-      <div className="mt-3 flex gap-2 overflow-x-auto pb-2">{tables.filter(t => t.active !== false && t.type === 'DRINK' && t.qrEnabled !== false).map(t => <Button key={t.id} variant="outline" disabled={action.isPending} onClick={() => action.mutate({ type: 'open', id: t.id })}>{t.name}</Button>)}</div>
+      <div className="mt-3 flex gap-2 overflow-x-auto pb-2">{tables.filter(t => t.active !== false && t.type === 'DRINK' && !isTakeawayTable(t) && t.qrEnabled !== false).map(t => <Button key={t.id} variant="outline" disabled={openingTables.includes(t.id)} onClick={() => updateVisit(t.id)}>{t.name}</Button>)}</div>
     </section>
     <section className="rounded-2xl bg-white dark:bg-brand-800 border border-brand-200 p-4">
       <h2 className="font-bold">Phiên QR đang mở ({activeSessions.length})</h2>
       <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {activeSessions.map(s => <article key={s.id} className="rounded-xl border border-brand-200 dark:border-brand-700 p-3 space-y-2">
-          <div><b>{s.table_name}</b><p className="text-xs text-brand-500">Đơn #{s.order_id} · {helps.some(help => help.table_id === s.table_id && help.type === 'PAYMENT') ? 'Đã báo thanh toán' : 'Đang phục vụ'}</p></div>
+          <div>
+            <b>{s.table_name}</b>
+            <p className="text-xs text-brand-500">
+              {s.order_id == null || (s.table_status != null && s.table_status !== 'SERVING')
+                ? 'Chưa gửi món'
+                : `Đơn #${s.order_id} · ${helps.some(help => help.table_id === s.table_id && help.type === 'PAYMENT') ? 'Đã báo thanh toán' : 'Đang phục vụ'}`}
+            </p>
+          </div>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => navigate(`/dashboard/staff/order/${s.table_id}`)}>Mở đơn / trả bàn</Button>
+            {s.order_id == null
+              ? <Button variant="outline" disabled={openingTables.includes(s.table_id)} onClick={() => updateVisit(s.table_id, true)}>Đóng phiên QR</Button>
+              : <Button onClick={() => navigate(`/dashboard/staff/order/${s.table_id}`)}>Mở đơn / trả bàn</Button>}
           </div>
         </article>)}
         {!activeSessions.length && <p className="text-sm text-brand-500">Chưa có phiên QR đang mở.</p>}
@@ -187,7 +212,7 @@ export function QrInboxPage() {
             >
               <div className="flex flex-wrap justify-between gap-2">
                 <b id={titleId}>{request.table_name} · #{request.id} · {formatCurrency(request.estimated_total)}</b>
-                <span className="text-xs text-brand-500">Chờ {waitMinutes(request.created_at, now)} phút</span>
+                <span className="text-xs text-brand-500">Chờ {qrWaitMinutes(request, now)} phút</span>
               </div>
               <p className="mt-1 text-xs text-brand-500">Khách tự gọi qua QR · {String(request.created_at || '').replace('T', ' ')}</p>
               <button
@@ -264,7 +289,5 @@ export function QrInboxPage() {
         {!requests.length && <p className="text-brand-500">Chưa có yêu cầu mới.</p>}
       </div>
     </section>
-    <section><h2 className="font-bold text-lg mb-3 flex gap-2"><Bell size={20} />Yêu cầu hỗ trợ ({helps.length})</h2><div className="grid md:grid-cols-2 gap-3">{helps.map(h => <div key={h.id} className="rounded-xl bg-white dark:bg-brand-800 border border-brand-200 p-4 flex justify-between gap-3"><div><b>{h.table_name}</b><p className="text-xs text-brand-500">{h.status === 'ACKNOWLEDGED' ? 'Đã tiếp nhận' : 'Chờ tiếp nhận'} · {waitMinutes(h.created_at, now)} phút</p><p className="text-sm">{({ CALL_STAFF: 'Gọi nhân viên', PAYMENT: 'Yêu cầu thanh toán', CANCEL_ITEM: 'Yêu cầu hủy món', OTHER: 'Hỗ trợ khác' })[h.type] || h.type}</p>{h.note && <p className="mt-1 text-sm text-brand-600">{h.note}</p>}</div><div className="flex flex-col gap-2">{h.status === 'PENDING' && <Button variant="outline" disabled={action.isPending} onClick={() => action.mutate({ type: 'ack', id: h.id })}>Tiếp nhận</Button>}<Button variant="outline" disabled={action.isPending} onClick={() => action.mutate({ type: 'help', id: h.id })}>Đã xử lý</Button></div></div>)}</div></section>
-    <QrHistoryPanel tables={tables} products={products} />
   </div>
 }

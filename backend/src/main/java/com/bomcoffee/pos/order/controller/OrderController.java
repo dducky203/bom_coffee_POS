@@ -4,6 +4,7 @@ import com.bomcoffee.pos.common.enums.PaymentMethod;
 import com.bomcoffee.pos.common.response.ApiResponse;
 import com.bomcoffee.pos.order.entity.Order;
 import com.bomcoffee.pos.order.entity.OrderItem;
+import com.bomcoffee.pos.order.dto.TakeawayOrderSummary;
 import com.bomcoffee.pos.order.service.OrderService;
 import com.bomcoffee.pos.user.entity.User;
 import jakarta.validation.Valid;
@@ -32,6 +33,11 @@ public class OrderController {
     @GetMapping("/table/{tableId}")
     public ResponseEntity<ApiResponse<Order>> getActiveOrderByTable(@PathVariable Long tableId) {
         return ResponseEntity.ok(ApiResponse.success(orderService.getActiveOrderByTable(tableId)));
+    }
+
+    @GetMapping("/table/{tableId}/takeaway")
+    public ResponseEntity<ApiResponse<List<TakeawayOrderSummary>>> getTakeawayQueue(@PathVariable Long tableId) {
+        return ResponseEntity.ok(ApiResponse.success(orderService.getTakeawayQueue(tableId)));
     }
 
     @PostMapping("/submit")
@@ -118,6 +124,7 @@ public class OrderController {
     public static class CreateOrderRequest {
         @NotNull private Long tableId;
         private Long previousOrderId; // Đơn trước đó cùng bàn (khi khách gọi thêm sau khi đã thanh toán)
+        private String customerName;
     }
 
     @Data
@@ -136,6 +143,7 @@ public class OrderController {
     @Data
     public static class SubmitOrderRequest {
         @NotNull private Long tableId;
+        @Positive private Long orderId;
         @NotNull @Valid private List<AddItemRequest> items;
         private boolean payNow;
         private PaymentMethod method;

@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Ban, CheckCheck, CheckCircle2, ChevronLeft, Coffee, Flame, Minus, MoreHorizontal, PanelRightClose, PanelRightOpen, Plus, Printer, Search, ShoppingBag, Trash2, X } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
-import { useCartStore } from '../../app/store'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useStore } from 'zustand'
+import { createOrderCartStore } from '../../app/store'
 import { Badge } from '../../shared/components/Badge'
 import { Button } from '../../shared/components/Button'
 import { ConfirmModal } from '../../shared/components/ConfirmModal'
@@ -18,6 +19,8 @@ import { OrderCart } from './components/OrderCart'
 import { DrinkOptionModal } from './DrinkOptionModal'
 import { InvoicePrint } from './InvoicePrint'
 import { allocateOldest, availableFor } from '../kds/preparation'
+import { TakeawayOrders, TakeawayPickup } from './TakeawayOrders'
+import { isTakeawayTable } from './takeaway'
 
 const PAYMENT_METHODS = [
   { value: 'CASH', label: 'Tiền mặt' },
@@ -37,9 +40,36 @@ function itemStatusLabel(status) {
 
 export function OrderPage() {
   const { tableId } = useParams()
+  const [params] = useSearchParams()
+  const numericTableId = Number(tableId)
+  const { data: tables = [], isLoading, error } = useQuery(tablesQuery)
+  const table = tables.find(entry => entry.id === numericTableId)
+  if (isLoading) return <LoadingPage text="Đang tải dữ liệu bàn..." />
+  if (!table) return <p role="alert">{error?.message || 'Không tìm thấy bàn đang hoạt động.'}</p>
+
+  const takeaway = isTakeawayTable(table)
+  const orderId = Number(params.get('orderId'))
+  const takeawayOrderId = takeaway && Number.isSafeInteger(orderId) && orderId > 0 ? orderId : null
+  const orderPath = `/dashboard/staff/order/${numericTableId}`
+  if (takeaway && !takeawayOrderId && params.get('new') !== '1') {
+    return <TakeawayOrders tableId={numericTableId} path={orderPath} />
+  }
+
+  return <OrderEditor key={`${numericTableId}:${takeawayOrderId ?? (takeaway ? 'new' : 'table')}`}
+    table={table} takeaway={takeaway} takeawayOrderId={takeawayOrderId} orderPath={orderPath} />
+}
+
+function OrderEditor({ table, takeaway, takeawayOrderId, orderPath }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const numericTableId = Number(tableId)
+  const numericTableId = table.id
+  const backPath = takeaway ? orderPath : '/dashboard'
+  const orderKey = takeawayOrderId ? ['orders', 'takeaway-detail', takeawayOrderId] : ['order-by-table', numericTableId]
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   const [activeCategory, setActiveCategory] = useState(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -58,14 +88,8 @@ export function OrderPage() {
   const [showCancelOrderModal, setShowCancelOrderModal] = useState(false)
   const [showCartOptions, setShowCartOptions] = useState(false)
 
-  const cart = useCartStore(state => state.items)
-  const addItem = useCartStore(state => state.addItem)
-  const changeQty = useCartStore(state => state.changeQty)
-  const removeItem = useCartStore(state => state.removeItem)
-  const clearCart = useCartStore(state => state.clearCart)
-
-  const { data: tables = [], isLoading: tableLoading } = useQuery(tablesQuery)
-  const table = tables.find(t => t.id === numericTableId)
+  const [cartStore] = useState(createOrderCartStore)
+  const { items: cart, addItem, changeQty, removeItem, clearCart } = useStore(cartStore)
 
   const { data: categories = [] } = useQuery(categoriesQuery)
   const { data: allProducts = [] } = useQuery(productsQuery)
@@ -79,14 +103,19 @@ export function OrderPage() {
     })
   }, [allProducts, activeCategory, searchQuery])
 
-  const { data: order } = useQuery({
-    queryKey: ['order-by-table', numericTableId],
-    queryFn: () => orderApi.getByTable(numericTableId),
-    enabled: Number.isFinite(numericTableId),
+  const { data: queriedOrder, isLoading: orderLoading, error: orderError } = useQuery({
+    queryKey: orderKey,
+    queryFn: () => takeawayOrderId ? orderApi.get(takeawayOrderId) : orderApi.getByTable(numericTableId),
+    enabled: !takeaway || Boolean(takeawayOrderId),
     refetchInterval: 10000,
     refetchOnReconnect: 'always',
     refetchOnWindowFocus: true,
   })
+  const order = takeaway
+    ? (takeawayOrderId && queriedOrder?.table?.id === numericTableId && ['OPEN', 'COMPLETED', 'PAID'].includes(queriedOrder.status) ? queriedOrder : undefined)
+    : queriedOrder
+  const paidTakeaway = takeaway && order && order.status !== 'OPEN'
+  const missingTakeawayName = takeaway && !customerName.trim()
 
   const { data: qrSessions = [] } = useQuery({
     queryKey: ['qr-active-sessions'],
@@ -112,11 +141,6 @@ export function OrderPage() {
   }, [table?.type])
 
   useEffect(() => {
-    clearCart()
-    setCustomerName('')
-  }, [numericTableId, clearCart])
-
-  useEffect(() => {
     if (order?.customerName) {
       setCustomerName(order.customerName)
     }
@@ -124,6 +148,7 @@ export function OrderPage() {
 
   const sendOrder = useMutation({
     mutationFn: async (payNow) => {
+      if (missingTakeawayName) throw new Error('Vui lòng nhập tên khách cho đơn mang về.')
       const items = cart.map(item => {
         return {
           productId: item.product.id,
@@ -138,6 +163,7 @@ export function OrderPage() {
       })
       await orderApi.submit({
         tableId: numericTableId,
+        ...(takeawayOrderId ? { orderId: takeawayOrderId } : {}),
         items,
         payNow,
         method: payNow ? paymentMethod : undefined,
@@ -148,11 +174,12 @@ export function OrderPage() {
     onSuccess: async ({ payNow }) => {
       clearCart()
       setError('')
-      await queryClient.invalidateQueries({ queryKey: ['order-by-table', numericTableId] })
+      await queryClient.invalidateQueries({ queryKey: orderKey })
+      if (takeaway) await queryClient.invalidateQueries({ queryKey: ['orders', 'takeaway', numericTableId] })
       await queryClient.invalidateQueries({ queryKey: ['billiard-current', numericTableId] })
       await queryClient.invalidateQueries({ queryKey: ['tables'] })
-      if (payNow) {
-        navigate('/dashboard')
+      if (mounted.current && (payNow || (takeaway && !takeawayOrderId))) {
+        navigate(backPath, { replace: takeaway })
       }
     },
     onError: (err) => setError(err.message),
@@ -163,6 +190,7 @@ export function OrderPage() {
       if (!order?.id) {
         throw new Error('Không tìm thấy đơn hàng để thanh toán')
       }
+      if (missingTakeawayName) throw new Error('Vui lòng nhập tên khách cho đơn mang về.')
       return orderApi.checkout(order.id, {
         discountAmount: 0,
         customerName: customerName.trim() || undefined,
@@ -180,7 +208,7 @@ export function OrderPage() {
       await queryClient.invalidateQueries({ queryKey: ['kds-queue'] })
       await queryClient.invalidateQueries({ queryKey: ['kds-history'] })
       await refreshAfterReturningTable()
-      navigate('/dashboard')
+      if (mounted.current) navigate(backPath, { replace: takeaway })
     },
     onError: (err) => setError(err.message),
   })
@@ -192,7 +220,7 @@ export function OrderPage() {
   }
 
   const refreshAfterReturningTable = () => Promise.all(
-    [['order-by-table', numericTableId], ['qr-requests'], ['qr-help'], ['qr-active-sessions'], ['qr-history']]
+    [orderKey, ['orders', 'takeaway', numericTableId], ['qr-requests'], ['qr-help'], ['qr-active-sessions'], ['qr-history']]
       .map(queryKey => queryClient.invalidateQueries({ queryKey })),
   )
 
@@ -223,43 +251,29 @@ export function OrderPage() {
     },
   })
 
-  const updateItemStatus = useMutation({
-    mutationFn: ({ item }) => kdsApi.prepare('SERVE', allocateOldest([item], 'SERVE', availableFor(item, 'SERVE'))),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['order-by-table', numericTableId] })
-      await queryClient.invalidateQueries({ queryKey: ['kds-queue'] })
+  const lineMutationKey = ['order-line-action', numericTableId]
+  const lineMutation = useMutation({
+    mutationKey: lineMutationKey,
+    scope: { id: `order-line-action-${numericTableId}` },
+    mutationFn: ({ action, orderId, items, quantity }) => {
+      const [item] = items
+      if (action === 'cancel') return orderApi.cancelItem(orderId, item.id, item.version)
+      if (action === 'quantity') return orderApi.updateQuantity(orderId, item.id, quantity, item.version)
+      const total = items.reduce((sum, line) => sum + availableFor(line, 'SERVE'), 0)
+      return kdsApi.prepare('SERVE', allocateOldest(items, 'SERVE', total))
     },
-    onError: (err) => setError(err.message),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['order-by-table', numericTableId] }),
-  })
-
-  const updateAllItemsStatus = useMutation({
-    mutationFn: ({ items }) => kdsApi.prepare('SERVE', allocateOldest(items, 'SERVE', items.reduce((n, i) => n + availableFor(i, 'SERVE'), 0))),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['order-by-table', numericTableId] })
-      await queryClient.invalidateQueries({ queryKey: ['kds-queue'] })
+    onSuccess: (_data, { action, items }) => {
+      if (action === 'quantity') setQuantityTarget(current => current?.id === items[0].id ? null : current)
     },
-    onError: (err) => setError(err.message),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['order-by-table', numericTableId] }),
-  })
-
-  const cancelOrderItem = useMutation({
-    mutationFn: item => orderApi.cancelItem(order.id, item.id, item.version),
-    onSuccess: async () => {
-      setCancelItemTarget(null)
-      setError('')
-      await queryClient.invalidateQueries({ queryKey: ['order-by-table', numericTableId] })
-      await queryClient.invalidateQueries({ queryKey: ['kds-queue'] })
-    },
-    onError: (err) => { setError(err.message); setCancelItemTarget(null); queryClient.invalidateQueries({ queryKey: ['order-by-table', numericTableId] }) },
-  })
-
-  const editQuantity = useMutation({
-    mutationFn: () => orderApi.updateQuantity(order.id, quantityTarget.id, editedQuantity, quantityTarget.version),
-    onSuccess: () => { setQuantityTarget(null); setError('') },
     onError: err => setError(err.message),
-    onSettled: () => Promise.all(['order-by-table', 'kds-queue'].map(key => queryClient.invalidateQueries({ queryKey: [key] }))),
+    onSettled: () => Promise.all([orderKey, ['orders', 'takeaway', numericTableId], ['kds-queue']]
+      .map(queryKey => queryClient.invalidateQueries({ queryKey }))),
   })
+  const pendingLines = useMutationState({
+    filters: { mutationKey: lineMutationKey, status: 'pending' },
+    select: entry => entry.state.variables.items,
+  })
+  const pendingItemIds = new Set(pendingLines.flat().map(item => item.id))
 
   const cancelWholeOrder = useMutation({
     mutationFn: () => orderApi.cancelOrder(order.id),
@@ -271,10 +285,25 @@ export function OrderPage() {
       await queryClient.invalidateQueries({ queryKey: ['kds-queue'] })
       await queryClient.invalidateQueries({ queryKey: ['billiard-current', numericTableId] })
       await refreshAfterReturningTable()
-      navigate('/dashboard')
+      if (mounted.current) navigate(backPath, { replace: takeaway })
     },
     onError: (err) => setError(err.message),
   })
+  const lineActionsDisabled = checkout.isPending || cancelWholeOrder.isPending || sendOrder.isPending
+  const orderWritePending = lineActionsDisabled || pendingItemIds.size > 0
+  const runLineAction = (action, items, quantity) => {
+    if (!order || lineActionsDisabled || items.length === 0) return false
+    if (paidTakeaway && action !== 'serve') return false
+    const ids = new Set(items.map(item => item.id))
+    if (queryClient.isMutating({
+      mutationKey: lineMutationKey,
+      predicate: entry => entry.state.variables.items.some(item => ids.has(item.id)),
+    })) return false
+    setError('')
+    lineMutation.mutate({ action, orderId: order.id, items, quantity })
+    return true
+  }
+  const editingQuantity = pendingItemIds.has(quantityTarget?.id)
 
   const activeOrderItems = useMemo(
     () => (order?.items || []).filter(i => i.status !== 'CANCELLED'),
@@ -305,9 +334,17 @@ export function OrderPage() {
   }, { quantity: 0, amount: 0 })
   const checkoutTotal = Math.max(0, orderTotal + (liveBilliard ? billiardAmount : 0) - checkoutCancellation.amount)
 
-  if (tableLoading) {
-    return <LoadingPage text="Đang tải dữ liệu bàn..." />
+  if (takeawayOrderId && orderLoading) return <LoadingPage text="Đang tải đơn mang về..." />
+  if (takeawayOrderId && !order) {
+    return (
+      <div className="space-y-3 text-brand-900 dark:text-brand-50">
+        <p role="alert">{orderError?.message || 'Đơn mang về đã đóng hoặc không thuộc quầy này.'}</p>
+        <Link className="text-sm font-semibold underline" to={backPath}>Quay lại danh sách đơn mang về</Link>
+      </div>
+    )
   }
+  if (paidTakeaway) return <TakeawayPickup order={order} path={backPath} error={error}
+    pendingItemIds={pendingItemIds} onServeItems={items => runLineAction('serve', items)} />
 
   return (
     <>
@@ -316,6 +353,8 @@ export function OrderPage() {
           {/* Top Title Bar */}
           <OrderHeader
             table={table}
+            backPath={backPath}
+            takeaway={takeaway}
             customerName={customerName}
             cartItemCount={cart.length}
             isDesktopCartVisible={isDesktopCartVisible}
@@ -355,13 +394,14 @@ export function OrderPage() {
           setIsDesktopCartVisible={setIsDesktopCartVisible}
           cart={cart}
           table={table}
+          takeaway={takeaway}
+          missingTakeawayName={missingTakeawayName}
           customerName={customerName}
           setCustomerName={setCustomerName}
           order={order}
           showCartOptions={showCartOptions}
           setShowCartOptions={setShowCartOptions}
           setShowCancelOrderModal={setShowCancelOrderModal}
-          cancelWholeOrder={cancelWholeOrder}
           isBilliard={isBilliard}
           finishedSessions={finishedSessions}
           liveBilliard={liveBilliard}
@@ -373,11 +413,12 @@ export function OrderPage() {
           now={now}
           activeOrderItems={activeOrderItems}
           cancelledOrderItems={cancelledOrderItems}
-          updateAllItemsStatus={updateAllItemsStatus}
-          cancelOrderItem={cancelOrderItem}
+          pendingItemIds={pendingItemIds}
+          lineActionsDisabled={lineActionsDisabled}
+          orderWritePending={orderWritePending}
+          onServeItems={items => runLineAction('serve', items)}
           setCancelItemTarget={setCancelItemTarget}
           onEditQuantity={item => { setQuantityTarget(item); setEditedQuantity(item.quantity) }}
-          updateItemStatus={updateItemStatus}
           itemStatusLabel={itemStatusLabel}
           removeItem={removeItem}
           changeQty={changeQty}
@@ -415,17 +456,17 @@ export function OrderPage() {
         onClose={() => { if (!startBilliard.isPending) setConfirmNewBilliardSession(false) }}
         onConfirm={() => { if (!startBilliard.isPending) startBilliard.mutate() }} />
 
-      <Modal isOpen={!!quantityTarget} title="Sửa số lượng món đang chờ" onClose={() => !editQuantity.isPending && setQuantityTarget(null)}>
+      <Modal isOpen={!!quantityTarget} title="Sửa số lượng món đang chờ" onClose={() => !editingQuantity && setQuantityTarget(null)}>
         <div className="space-y-4">
           <p>{quantityTarget?.product?.name} · Đơn #{order?.id}</p>
           <label className="flex items-center justify-between">Số lượng
             <input type="number" min="1" step="1" value={editedQuantity} aria-label="Số lượng mới"
-              onChange={e => setEditedQuantity(e.target.value === '' ? '' : Number(e.target.value))}
+              disabled={editingQuantity} onChange={e => setEditedQuantity(e.target.value === '' ? '' : Number(e.target.value))}
               className="w-24 min-h-11 border rounded-lg px-3 bg-transparent" />
           </label>
           <p className="text-sm text-brand-500">Nếu cần đổi công thức hoặc món đã được pha chế nhận, hãy báo pha chế và dùng Hủy món rồi gọi lại.</p>
-          <Button disabled={editQuantity.isPending || !Number.isInteger(editedQuantity) || editedQuantity < 1}
-            onClick={() => editQuantity.mutate()} className="w-full min-h-11">Lưu số lượng</Button>
+          <Button disabled={editingQuantity || lineActionsDisabled || !Number.isInteger(editedQuantity) || editedQuantity < 1}
+            onClick={() => runLineAction('quantity', [quantityTarget], editedQuantity)} className="w-full min-h-11">Lưu số lượng</Button>
         </div>
       </Modal>
 
@@ -441,10 +482,10 @@ export function OrderPage() {
             </Button>
             <Button
               className="bg-red-600 hover:bg-red-700 text-white border-red-600"
-              disabled={cancelOrderItem.isPending}
-              onClick={() => cancelOrderItem.mutate(cancelItemTarget)}
+              disabled={lineActionsDisabled || pendingItemIds.has(cancelItemTarget?.id)}
+              onClick={() => { if (runLineAction('cancel', [cancelItemTarget])) setCancelItemTarget(null) }}
             >
-              {cancelOrderItem.isPending ? 'Đang hủy...' : 'Xác nhận hủy món'}
+              Xác nhận hủy món
             </Button>
           </div>
         }
@@ -463,7 +504,7 @@ export function OrderPage() {
         isOpen={showCancelOrderModal}
         onClose={() => setShowCancelOrderModal(false)}
         title="Hủy cả đơn hàng?"
-        subtitle="Khách muốn về / không dùng bàn nữa"
+        subtitle={takeaway ? 'Khách không lấy đơn mang về này' : 'Khách muốn về / không dùng bàn nữa'}
         footer={
           <div className="flex gap-2 justify-end">
             <Button variant="outline" onClick={() => setShowCancelOrderModal(false)}>
@@ -471,16 +512,18 @@ export function OrderPage() {
             </Button>
             <Button
               className="bg-red-600 hover:bg-red-700 text-white border-red-600"
-              disabled={cancelWholeOrder.isPending}
+              disabled={orderWritePending}
               onClick={() => cancelWholeOrder.mutate()}
             >
-              {cancelWholeOrder.isPending ? 'Đang hủy...' : 'Hủy đơn & trả bàn'}
+              {cancelWholeOrder.isPending ? 'Đang hủy...' : takeaway ? 'Hủy đơn mang về' : 'Hủy đơn & trả bàn'}
             </Button>
           </div>
         }
       >
         <div className="space-y-2 text-sm text-brand-700 dark:text-brand-200">
-          <p>Món trong đơn và yêu cầu QR còn chờ sẽ bị hủy. Phiên QR sẽ đóng và bàn <span className="font-bold">{table?.name}</span> sẽ trống lại.</p>
+          {takeaway
+            ? <p>Món trong đơn mang về #{order?.id} sẽ bị hủy.</p>
+            : <p>Món trong đơn và yêu cầu QR còn chờ sẽ bị hủy. Phiên QR sẽ đóng và bàn <span className="font-bold">{table?.name}</span> sẽ trống lại.</p>}
           {isBilliard && (
             <p className="text-amber-700 dark:text-amber-300 font-medium">
               Phiên bi-a đang chơi (nếu có) sẽ kết thúc và không tính tiền.

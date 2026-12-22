@@ -1,9 +1,12 @@
 package com.bomcoffee.pos.order.repository;
 
 import com.bomcoffee.pos.order.entity.Order;
+import com.bomcoffee.pos.order.dto.TakeawayOrderSummary;
 import com.bomcoffee.pos.common.enums.OrderStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -17,7 +20,21 @@ import java.util.Optional;
 @Repository
 public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecificationExecutor<Order> {
     Optional<Order> findByTableIdAndStatus(Long tableId, OrderStatus status);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<Order> findFirstByTableIdAndStatusOrderById(Long tableId, OrderStatus status);
     List<Order> findByStatus(OrderStatus status);
+
+    @Query("""
+            SELECT new com.bomcoffee.pos.order.dto.TakeawayOrderSummary(o.id, o.customerName, o.finalAmount, o.createdAt, o.status)
+            FROM Order o WHERE o.table.id = :tableId AND (
+                o.status = 'OPEN' OR (o.status IN ('COMPLETED', 'PAID') AND EXISTS (
+                    SELECT 1 FROM OrderItem i WHERE i.order = o AND i.status IN ('PENDING', 'IN_PROGRESS', 'DONE')
+                    AND i.quantity > COALESCE(i.servedQuantity, 0)
+                ))
+            )
+            ORDER BY o.id DESC
+            """)
+    List<TakeawayOrderSummary> findTakeawayQueue(@Param("tableId") Long tableId);
 
     @Query("""
             SELECT DISTINCT o FROM Order o

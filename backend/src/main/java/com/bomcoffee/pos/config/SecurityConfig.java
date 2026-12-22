@@ -20,6 +20,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.RequestDispatcher;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 @Configuration
@@ -51,6 +54,7 @@ public class SecurityConfig {
                 .cors(Customizer.withDefaults())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(SecurityConfig::isQrStreamErrorDispatch).permitAll()
                         // Public endpoints
                         .requestMatchers("/api/v1/auth/**").permitAll()
                         .requestMatchers("/ws/**").permitAll()
@@ -89,5 +93,18 @@ public class SecurityConfig {
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
+    }
+
+    private static boolean isQrStreamErrorDispatch(HttpServletRequest request) {
+        String contextPath = request.getContextPath();
+        if (!(contextPath + "/api/v1/public/qr/events").equals(request.getAttribute(RequestDispatcher.ERROR_REQUEST_URI))) {
+            return false;
+        }
+        // Tomcat includes the error page when the SSE response has already started.
+        return switch (request.getDispatcherType()) {
+            case ERROR -> (contextPath + "/error").equals(request.getRequestURI());
+            case INCLUDE -> (contextPath + "/error").equals(request.getAttribute(RequestDispatcher.INCLUDE_REQUEST_URI));
+            default -> false;
+        };
     }
 }

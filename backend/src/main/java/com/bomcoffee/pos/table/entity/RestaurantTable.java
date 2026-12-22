@@ -60,4 +60,8 @@ public class RestaurantTable {
     public void setActive(boolean active) {
         this.active = active;
     }
+
+    public boolean isTakeaway() {
+        return type == TableType.DRINK && name != null && "Mang về".equalsIgnoreCase(name.strip());
+    }
 }

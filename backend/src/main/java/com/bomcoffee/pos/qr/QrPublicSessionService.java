@@ -68,7 +68,7 @@ public class QrPublicSessionService {
         }
 
         var sessionInfo = new Session(session.getId(), session.getTableId(), table.getName(),
-                session.getOrderId(), session.getStatus());
+                session.getOrderId(), session.getStatus(), table.getStatus() == null ? null : table.getStatus().name());
         var help = serviceRequests.findTop20BySessionIdOrderByIdDesc(session.getId()).stream()
                 .map(request -> new HelpRequest(request.getId(), request.getType(), request.getStatus(),
                         request.getNote(), request.getCreatedAt()))

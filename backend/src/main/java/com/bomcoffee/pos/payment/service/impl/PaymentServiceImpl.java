@@ -71,10 +71,7 @@ public class PaymentServiceImpl implements PaymentService {
             throw new BusinessException("Bàn đang có phiên QR. Chọn Trả sau để gửi thêm món, rồi thanh toán khi trả bàn.", "QR_RETURN_TABLE_REQUIRED");
         }
 
-        if (req.getCustomerName() != null && !req.getCustomerName().isBlank()) {
-            String trimmed = req.getCustomerName().trim();
-            order.setCustomerName(trimmed.length() > 100 ? trimmed.substring(0, 100) : trimmed);
-        }
+        order.applyCustomerName(req.getCustomerName());
 
         finishPlayingBilliard(order);
         if (returningTable) cancelUndeliveredItems(order, cashier);
@@ -139,12 +136,14 @@ public class PaymentServiceImpl implements PaymentService {
         if (order.getTable() != null) {
             RestaurantTable table = tableRepository.findById(order.getTable().getId())
                     .orElse(order.getTable());
-            table.setStatus(TableStatus.EMPTY);
+            TableStatus status = table.isTakeaway() && orderRepository.findFirstByTableIdAndStatusOrderById(table.getId(), OrderStatus.OPEN).isPresent()
+                    ? TableStatus.SERVING : TableStatus.EMPTY;
+            table.setStatus(status);
             tableRepository.save(table);
             notificationService.broadcastTableStatusUpdate(
                 TableStatusNotificationDTO.builder()
                     .tableId(table.getId())
-                    .status(TableStatus.EMPTY)
+                    .status(status)
                     .build()
             );
         }

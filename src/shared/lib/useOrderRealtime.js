@@ -10,6 +10,11 @@ export function useOrderRealtime(enabled = true) {
     if (!enabled) return undefined
     let disposed = false
     let refreshTimer
+    const refreshQrAnnouncements = () => queryClient.invalidateQueries({ queryKey: ['qr-order-announcements'] })
+    const refreshOnReconnect = () => {
+      refresh()
+      refreshQrAnnouncements()
+    }
     const refresh = () => {
       clearTimeout(refreshTimer)
       refreshTimer = setTimeout(() => {
@@ -34,19 +39,23 @@ export function useOrderRealtime(enabled = true) {
           refresh()
         })
         client.subscribe('/topic/tables', refresh)
-        client.subscribe('/topic/qr-requests', refresh)
+        client.subscribe('/topic/qr-requests', () => {
+          refresh()
+          queryClient.invalidateQueries({ queryKey: ['qr-history'] })
+          refreshQrAnnouncements()
+        })
         // Full snapshot after reconnect also repairs events missed while offline.
-        refresh()
+        refreshOnReconnect()
       },
       onWebSocketClose: () => { if (!disposed) setConnected(false) },
       onStompError: () => { if (!disposed) setConnected(false) },
     })
     client.activate()
-    window.addEventListener('online', refresh)
+    window.addEventListener('online', refreshOnReconnect)
     return () => {
       disposed = true
       clearTimeout(refreshTimer)
-      window.removeEventListener('online', refresh)
+      window.removeEventListener('online', refreshOnReconnect)
       void client.deactivate()
     }
   }, [enabled, queryClient])

@@ -17,19 +17,28 @@ public class QrSessionLifecycleService {
     private final QrSessionLifecycleRepository sessions;
     private final NotificationService notifications;
 
+    public boolean lockTable(Long tableId) {
+        return sessions.lockTable(tableId);
+    }
+
     public boolean lockVisitForOrder(Long orderId) {
         return sessions.lockVisitForOrder(orderId);
     }
 
+    public void attachWaitingVisit(Long tableId, Long orderId) {
+        sessions.attachWaitingSession(tableId, orderId);
+    }
+
     public Optional<Map<String, Object>> findJoinableSession(Long tableId) {
         return sessions.findActiveSessionForUpdate(tableId).filter(session -> {
-            if ("OPEN".equals(session.get("order_status"))) return true;
+            if (isWaitingOrOpen(session)) return true;
             closeSession(((Number) session.get("id")).longValue(), tableId, null);
             return false;
         });
     }
 
     public void closeTableSession(Long tableId, Long staffId) {
+        sessions.lockTable(tableId);
         var session = sessions.findActiveSessionForUpdate(tableId)
                 .orElseThrow(() -> new BusinessException("Bàn không có phiên QR đang mở", "QR_SESSION_NOT_OPEN"));
         if ("OPEN".equals(session.get("order_status"))) {
@@ -49,8 +58,12 @@ public class QrSessionLifecycleService {
     public Map<String, Object> requireSameVisit(Long tableId, Long expectedSessionId) {
         return sessions.findActiveSessionForUpdate(tableId)
                 .filter(session -> expectedSessionId.equals(((Number) session.get("id")).longValue())
-                        && "OPEN".equals(session.get("order_status")))
+                        && isWaitingOrOpen(session))
                 .orElseThrow(() -> new BusinessException("Phiên phục vụ đã kết thúc. Vui lòng quét lại mã QR.", "QR_SESSION_CLOSED"));
+    }
+
+    private static boolean isWaitingOrOpen(Map<String, Object> session) {
+        return session.get("order_id") == null || "OPEN".equals(session.get("order_status"));
     }
 
     public void endVisit(Long orderId, Long tableId, Long staffId, boolean paid) {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useMutation, useMutationState, useQueryClient } from '@tanstack/react-query'
 import { useParams } from 'react-router-dom'
 import { Coffee, Minus, Plus, ShoppingBag, Bell, CreditCard, RefreshCw, Trash2 } from 'lucide-react'
 import { qrApi } from '../../shared/lib/api'
@@ -6,13 +7,20 @@ import { formatCurrency } from '../../shared/lib/utils'
 import { Button } from '../../shared/components/Button'
 import { Modal } from '../../shared/components/Modal'
 import { Select } from '../../shared/components/Select'
-import { DRINK_SIZE_OPTIONS, DRINK_TEMPERATURE_OPTIONS, PERCENT_OPTIONS } from '../../shared/lib/drinkOptions'
+import { DRINK_SIZE_OPTIONS, DRINK_TEMPERATURE_OPTIONS, PERCENT_OPTIONS, extraPriceOf, selectedToppings } from '../../shared/lib/drinkOptions'
+import { QrStatusBadge } from './QrStatusBadge'
 
 const cls = 'rounded-xl border border-brand-200 bg-white px-3 py-2 text-brand-900 min-h-11'
-const statuses = { PENDING: 'Chờ xác nhận', CONFIRMED: 'Đã xác nhận', PARTIAL: 'Đã xác nhận một phần', REJECTED: 'Đã từ chối', ACKNOWLEDGED: 'Đã tiếp nhận', COMPLETED: 'Đã xử lý', IN_PROGRESS: 'Đang pha chế', DONE: 'Đã xong', SERVED: 'Đã phục vụ', CANCELLED: 'Đã hủy' }
+const helpLabels = { CALL_STAFF: 'Gọi nhân viên', PAYMENT: 'Yêu cầu thanh toán', CANCEL_ITEM: 'Yêu cầu hủy món', OTHER: 'Hỗ trợ khác' }
 function parseJson(value) { try { return typeof value === 'string' ? JSON.parse(value) : value || [] } catch { return [] } }
 
+function CartToppings({ toppings }) {
+  if (toppings.length === 0) return null
+  return <p className="mt-1 break-words text-xs text-brand-600">Topping: {toppings.map(topping => topping.name).join(', ')}</p>
+}
+
 export function QrCustomerPage() {
+  const queryClient = useQueryClient()
   const { qrToken, tableId, tableSlug } = useParams()
   const slugId = tableId || tableSlug?.match(/^table-(\d+)$/)?.[1]
   const routeKey = slugId ? `table-${slugId}` : qrToken
@@ -49,6 +57,28 @@ export function QrCustomerPage() {
     setEditingIndex(null)
     setError('')
   }, [savedSessionKey])
+
+  const helpKey = ['qr-customer-help', session?.id]
+  const helpMutation = useMutation({
+    mutationKey: helpKey,
+    scope: { id: `qr-customer-help-${session?.id}` },
+    mutationFn: async ({ visit, type, note }) => {
+      await qrApi.help(visit.accessToken, type, note.trim())
+      return qrApi.session(visit.accessToken)
+    },
+    onSuccess: (current, { note }) => {
+      setHelpNote(draft => draft === note ? '' : draft)
+      setState(current)
+    },
+    onError: (e, { visit }) => {
+      if (e.code === 'QR_SESSION_CLOSED' || e.status === 410) finishSession(visit)
+      else setError(e.message)
+    },
+  })
+  const pendingHelp = useMutationState({
+    filters: { mutationKey: helpKey, status: 'pending' },
+    select: entry => entry.state.variables.type,
+  })
 
   useEffect(() => {
     let alive = true
@@ -159,12 +189,19 @@ export function QrCustomerPage() {
 
   const products = useMemo(() => menu.products.filter(p => p.active !== false && (!category || p.category?.id === Number(category)) && (!search || `${p.name} ${p.description || ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(search.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()))), [menu, category, search])
   const categories = [...new Map(menu.products.map(p => [p.category?.id, p.category]).filter(([id]) => id)).values()]
-  const unitPriceOf = line => Number(menu.products.find(product => product.id === line.productId)?.basePrice ?? line.basePrice) + (line.toppingIds || []).reduce((extra, id) => extra + Number(menu.toppings.find(t => t.id === id)?.extraPrice || 0), 0)
+  const toppingsOf = line => selectedToppings(menu.toppings, line.toppingIds || [])
+  const unitPriceOf = line => {
+    const basePrice = menu.products.find(product => product.id === line.productId)?.basePrice ?? line.basePrice
+    return Number(basePrice) + extraPriceOf(toppingsOf(line))
+  }
   const cartTotal = cart.reduce((sum, line) => sum + Number(line.quantity) * unitPriceOf(line), 0)
   const cartUnavailable = cart.some(line => !menu.products.some(product => product.id === line.productId && !product.soldOut))
   const canOrder = session?.status === 'ACTIVE' || session?.status === 'PAYMENT_REQUESTED'
+  const helpDisabled = type => !online || !canOrder || pendingHelp.includes(type)
   const paymentRequested = state.help?.some(request => request.type === 'PAYMENT'
     && ['PENDING', 'ACKNOWLEDGED'].includes(request.status))
+  const hasOrder = Boolean(state.session?.orderId ?? session?.orderId)
+    && (state.session?.tableStatus == null || state.session.tableStatus === 'SERVING')
   const canSubmit = cart.length > 0 && !cartUnavailable && !busy && online && canOrder
   const openSubmitConfirmation = () => {
     setError('')
@@ -223,20 +260,14 @@ export function QrCustomerPage() {
       else setError(e.message)
     } finally { setBusy(false) }
   }
-  const help = async type => {
-    if (busy || !online) return
+  const help = type => {
+    if (!online || !canOrder || queryClient.isMutating({
+      mutationKey: helpKey,
+      predicate: entry => entry.state.variables.type === type,
+    })) return
     if (['CANCEL_ITEM', 'OTHER'].includes(type) && !helpNote.trim()) { setError('Vui lòng ghi nội dung yêu cầu.'); return }
-    setBusy(true); setError('')
-    try {
-      await qrApi.help(session.accessToken, type, helpNote.trim())
-      setHelpNote('')
-      setState(await qrApi.session(session.accessToken))
-    }
-    catch (e) {
-      if (e.code === 'QR_SESSION_CLOSED' || e.status === 410) finishSession(session)
-      else setError(e.message)
-    }
-    finally { setBusy(false) }
+    setError('')
+    helpMutation.mutate({ visit: session, type, note: helpNote })
   }
 
   if (!tableInfo && error) return <div className="min-h-screen flex items-center justify-center bg-brand-50 p-5"><div className="max-w-sm rounded-2xl bg-white p-6 text-center shadow"><Coffee className="mx-auto mb-3" /><h1 className="text-xl font-bold">Chưa thể gọi món</h1><p className="mt-2 text-brand-600">{error}</p><p className="mt-3 text-sm">Vui lòng thử lại hoặc liên hệ nhân viên.</p><Button className="mt-4 w-full" onClick={() => window.location.reload()}>Thử lại</Button></div></div>
@@ -253,14 +284,118 @@ export function QrCustomerPage() {
   )
 
   return <div className="min-h-screen bg-brand-50 text-brand-900 pb-40">
-    <header className="sticky top-0 z-10 bg-white shadow-sm"><div className="mx-auto max-w-3xl px-4 py-3 flex items-center gap-3"><img src="/images/logo.png" alt="Bom Coffee" className="h-12 w-12 object-contain" /><div><h1 className="font-bold text-lg">Bom Coffee</h1><p className="text-sm text-brand-600">{session.tableName} · {paymentRequested ? 'Đã báo thanh toán' : 'Đang phục vụ'}</p></div></div></header>
+    <header className="sticky top-0 z-10 bg-white shadow-sm"><div className="mx-auto max-w-3xl px-4 py-3 flex items-center gap-3"><img src="/images/logo.png" alt="Bom Coffee" className="h-12 w-12 object-contain" /><div><h1 className="font-bold text-lg">Bom Coffee</h1><p className="text-sm text-brand-600">{session.tableName} · {paymentRequested ? 'Đã báo thanh toán' : hasOrder ? 'Đang phục vụ' : 'Chưa gửi món'}</p></div></div></header>
     {!online && <p className="bg-amber-100 p-2 text-center text-sm">Mất kết nối Internet. Vui lòng thử lại khi có mạng.</p>}
     {error && !showSubmitConfirmation && <p role="alert" className="mx-auto max-w-3xl px-4 py-2 text-red-700">{error}</p>}
     <main className="mx-auto max-w-3xl p-4">
       {tab === 'menu' && <><input className={`${cls} w-full mb-3 rounded-lg`} placeholder="Tìm món..." aria-label="Tìm món" value={search} onChange={e => setSearch(e.target.value)} /><div className="-mx-4 mb-3 overflow-x-auto px-4 sm:mx-0 sm:px-0"><div className="flex min-w-max gap-1 border-b border-brand-200">{[['', 'Tất cả'], ...categories.map(c => [String(c.id), c.name])].map(([id, label]) => <button key={id || 'all'} aria-pressed={category === id} className={`min-h-11 whitespace-nowrap border-b-2 px-3 text-sm transition ${category === id ? 'border-brand-700 font-semibold text-brand-800' : 'border-transparent text-brand-500 hover:text-brand-800'}`} onClick={() => setCategory(id)}>{label}</button>)}</div></div><div className="grid gap-3 sm:grid-cols-2">{products.map(p => <article key={p.id} role="button" tabIndex={p.soldOut || !canOrder ? -1 : 0} aria-label={`Chọn ${p.name}`} onClick={() => openProduct(p)} onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); openProduct(p) } }} className={`flex gap-3 rounded-xl bg-white p-3 shadow-sm ${p.soldOut || !canOrder ? 'cursor-not-allowed opacity-70' : 'cursor-pointer transition hover:shadow-md active:scale-[0.99]'}`}><img src={p.imageUrl || '/images/logo.png'} alt={p.name} className="h-20 w-20 shrink-0 rounded-lg object-cover" /><div className="flex min-w-0 flex-1 items-center gap-2"><div className="min-w-0 flex-1"><h2 className="font-bold">{p.name}</h2><p className="text-brand-700">{formatCurrency(p.basePrice)}</p>{p.description && <p className="text-xs text-brand-500 line-clamp-2">{p.description}</p>}</div><Button aria-label={p.soldOut ? `${p.name} hết món` : `Thêm ${p.name} vào giỏ`} title={p.soldOut ? 'Hết món' : 'Thêm món'} disabled={!canOrder || p.soldOut} className="mt-1 grid h-10 w-10 shrink-0 place-items-center rounded-lg p-0 text-xl leading-none" onClick={event => { event.stopPropagation(); openProduct(p) }}>{p.soldOut ? '–' : <Plus size={20} />}</Button></div></article>)}</div>{products.length === 0 && <p className="rounded-lg bg-white p-4 text-brand-600">Không tìm thấy món phù hợp.</p>}</>}
-      {tab === 'cart' && <div className="space-y-3"><div className="flex items-center justify-between"><h2 className="text-xl font-bold">Giỏ hàng</h2>{cart.length > 0 && <button className="text-sm text-red-600" onClick={() => setCart([])}>Xóa toàn bộ</button>}</div>{cart.length === 0 && <p className="rounded-xl bg-white p-4 text-brand-600">Giỏ hàng đang trống. Hãy chọn món trong menu.</p>}{cart.map((line, index) => <div key={index} className="bg-white rounded-xl border border-brand-200 p-4 space-y-2"><div className="flex items-start justify-between gap-3"><div><b>{line.name}</b>{!menu.products.some(product => product.id === line.productId && !product.soldOut) && <p className="text-xs text-red-600">Món đã hết hoặc ngừng bán</p>}<p className="text-xs text-brand-600">{[line.size && `Size ${line.size}`, line.temperature === 'HOT' ? 'Nóng' : line.temperature === 'COLD' ? 'Lạnh' : '', line.note].filter(Boolean).join(' · ')}</p></div><span className="font-semibold">{formatCurrency(line.quantity * unitPriceOf(line))}</span></div><div className="flex items-center gap-3"><button aria-label="Giảm" className="min-h-11 min-w-11 grid place-items-center rounded-lg border" onClick={() => setCart(c => c.map((x, i) => i === index ? { ...x, quantity: Math.max(1, x.quantity - 1) } : x))}><Minus size={18} /></button>{line.quantity}<button aria-label="Tăng" className="min-h-11 min-w-11 grid place-items-center rounded-lg border" onClick={() => setCart(c => c.map((x, i) => i === index ? { ...x, quantity: Math.min(20, x.quantity + 1) } : x))}><Plus size={18} /></button><button className="ml-auto text-brand-700" onClick={() => edit(line, index)}>Sửa</button><button aria-label={`Xóa ${line.name} khỏi giỏ`} title="Xóa món" className="grid min-h-10 min-w-10 place-items-center rounded-lg text-red-600 hover:bg-red-50" onClick={() => setCart(c => c.filter((_, i) => i !== index))}><Trash2 size={18} /></button></div></div>)}{cartUnavailable && <p className="text-sm text-red-600">Vui lòng xóa món đã hết khỏi giỏ.</p>}<p className="text-right font-bold">Tạm tính: {formatCurrency(cartTotal)}</p><Button className="w-full" disabled={!canSubmit} onClick={openSubmitConfirmation}>{busy ? 'Đang gửi...' : 'Gửi yêu cầu gọi món'}</Button></div>}
-      {tab === 'orders' && <div className="space-y-3"><h2 className="text-xl font-bold">Món đã gọi</h2>{state.showTotal !== false && <div className="rounded-xl bg-white p-3 text-sm"><p>Tiền món: {formatCurrency(state.billing?.subtotal || 0)}</p><p>Giảm giá: {formatCurrency(state.billing?.discount || 0)}</p><p className="font-bold">Cần thanh toán: {formatCurrency(state.total || 0)}</p></div>}{state.requests?.map(r => <div key={r.id} className="bg-white rounded-xl p-4"><b>Yêu cầu #{r.id} · {statuses[r.status] || r.status}</b>{r.rejection_reason && <p className="text-red-600">{r.rejection_reason}</p>}{parseJson(r.items_json).map((line, index) => <p key={index} className="text-sm mt-1">{line.quantity} × {menu.products.find(p => p.id === line.productId)?.name || `Món #${line.productId}`}{r.unit_prices?.[index] != null && ` · ${formatCurrency(Number(r.unit_prices[index]) * Number(line.quantity))}`} · {r.status === 'PARTIAL' ? (parseJson(r.accepted_indexes).includes(index) ? 'Đã nhận' : 'Không nhận') : statuses[r.status] || r.status}</p>)}</div>)}{state.items?.map(i => <div key={i.id} className="bg-white rounded-xl p-4 flex justify-between"><span>{i.quantity} × {i.product_name}</span><span className="text-right">{statuses[i.status] || i.status}{Number(i.completed_quantity || 0) > 0 && Number(i.completed_quantity || 0) < Number(i.quantity) && <small className="block">Đã xong {i.completed_quantity}/{i.quantity}</small>}{Number(i.served_quantity || 0) > 0 && Number(i.served_quantity || 0) < Number(i.quantity) && <small className="block">Đã phục vụ {i.served_quantity}/{i.quantity}</small>}<small className="block">{formatCurrency(i.unit_price)}</small></span></div>)}</div>}
-      {tab === 'help' && <div className="space-y-3"><h2 className="text-xl font-bold">Hỗ trợ</h2>{state.allowStaffCall !== false && <Button className="w-full gap-2" disabled={!online || busy} onClick={() => help('CALL_STAFF')}><Bell size={18} />Gọi nhân viên</Button>}{state.allowPaymentRequest !== false && <Button className="w-full gap-2" disabled={!online || busy || paymentRequested} onClick={() => help('PAYMENT')}><CreditCard size={18} />{paymentRequested ? 'Đã báo thanh toán' : 'Yêu cầu thanh toán'}</Button>}<label className="block text-sm font-medium">Nội dung yêu cầu hỗ trợ<input className={`${cls} w-full mt-1`} maxLength={500} value={helpNote} onChange={e => setHelpNote(e.target.value)} placeholder="Ví dụ: 1 cà phê sữa gọi nhầm, hoặc cần thêm ghế" /></label><Button variant="outline" className="w-full gap-2" disabled={!online || busy} onClick={() => help('CANCEL_ITEM')}>Yêu cầu hủy món</Button><Button variant="outline" className="w-full gap-2" disabled={!online || busy} onClick={() => help('OTHER')}>Hỗ trợ khác</Button>{state.help?.map(item => <div key={item.id} className="rounded-xl border border-brand-200 bg-white p-3 text-sm"><b>{({ CALL_STAFF: 'Gọi nhân viên', PAYMENT: 'Yêu cầu thanh toán', CANCEL_ITEM: 'Yêu cầu hủy món', OTHER: 'Hỗ trợ khác' })[item.type] || item.type}</b><span className="float-right">{statuses[item.status] || item.status}</span>{item.note && <p>{item.note}</p>}</div>)}</div>}
+      {tab === 'cart' && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-bold">Giỏ hàng</h2>
+            {cart.length > 0 && <button className="text-sm text-red-600" onClick={() => setCart([])}>Xóa toàn bộ</button>}
+          </div>
+          {cart.length === 0 && <p className="rounded-xl bg-white p-4 text-brand-600">Giỏ hàng đang trống. Hãy chọn món trong menu.</p>}
+          {cart.map((line, index) => (
+            <div key={index} className="space-y-2 rounded-xl border border-brand-200 bg-white p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 break-words">
+                  <b>{line.name}</b>
+                  {!menu.products.some(product => product.id === line.productId && !product.soldOut) && (
+                    <p className="text-xs text-red-600">Món đã hết hoặc ngừng bán</p>
+                  )}
+                  <p className="text-xs text-brand-600">
+                    {[line.size && `Size ${line.size}`, line.temperature === 'HOT' ? 'Nóng' : line.temperature === 'COLD' ? 'Lạnh' : '', line.note].filter(Boolean).join(' · ')}
+                  </p>
+                  <CartToppings toppings={toppingsOf(line)} />
+                </div>
+                <span className="shrink-0 font-semibold">{formatCurrency(line.quantity * unitPriceOf(line))}</span>
+              </div>
+              <div className="flex items-center gap-3">
+                <button aria-label="Giảm" className="grid min-h-11 min-w-11 place-items-center rounded-lg border" onClick={() => setCart(c => c.map((x, i) => i === index ? { ...x, quantity: Math.max(1, x.quantity - 1) } : x))}><Minus size={18} /></button>
+                {line.quantity}
+                <button aria-label="Tăng" className="grid min-h-11 min-w-11 place-items-center rounded-lg border" onClick={() => setCart(c => c.map((x, i) => i === index ? { ...x, quantity: Math.min(20, x.quantity + 1) } : x))}><Plus size={18} /></button>
+                <button className="ml-auto text-brand-700" onClick={() => edit(line, index)}>Sửa</button>
+                <button aria-label={`Xóa ${line.name} khỏi giỏ`} title="Xóa món" className="grid min-h-10 min-w-10 place-items-center rounded-lg text-red-600 hover:bg-red-50" onClick={() => setCart(c => c.filter((_, i) => i !== index))}><Trash2 size={18} /></button>
+              </div>
+            </div>
+          ))}
+          {cartUnavailable && <p className="text-sm text-red-600">Vui lòng xóa món đã hết khỏi giỏ.</p>}
+          <p className="text-right font-bold">Tạm tính: {formatCurrency(cartTotal)}</p>
+          <Button className="w-full" disabled={!canSubmit} onClick={openSubmitConfirmation}>{busy ? 'Đang gửi...' : 'Gửi yêu cầu gọi món'}</Button>
+        </div>
+      )}
+      {tab === 'orders' && (
+        <div className="space-y-3">
+          <h2 className="text-xl font-bold">Món đã gọi</h2>
+          {state.showTotal !== false && (
+            <div className="rounded-xl bg-white p-3 text-sm">
+              <p>Tiền món: {formatCurrency(state.billing?.subtotal || 0)}</p>
+              <p>Giảm giá: {formatCurrency(state.billing?.discount || 0)}</p>
+              <p className="font-bold">Cần thanh toán: {formatCurrency(state.total || 0)}</p>
+            </div>
+          )}
+          {state.requests?.filter(request => request.status !== 'CONFIRMED').map(request => {
+            const accepted = request.status === 'PARTIAL' ? parseJson(request.accepted_indexes) : null
+            return (
+              <article key={request.id} className="space-y-2 rounded-xl bg-white p-4">
+                <QrStatusBadge status={request.status} />
+                <ul className="space-y-2 text-sm">
+                  {parseJson(request.items_json).map((line, index) => {
+                    // Approved lines already appear below with their actual order status.
+                    if (accepted?.includes(index)) return null
+                    const name = menu.products.find(product => product.id === line.productId)?.name || 'Món đã gọi'
+                    const price = request.unit_prices?.[index]
+                    return (
+                      <li key={index} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                        <span className="min-w-0 break-words">
+                          {line.quantity} × {name}
+                          {price != null && ` · ${formatCurrency(Number(price) * Number(line.quantity))}`}
+                        </span>
+                        {accepted && <QrStatusBadge status="NOT_ACCEPTED" />}
+                      </li>
+                    )
+                  })}
+                </ul>
+                {request.rejection_reason && <p className="text-sm text-red-700">{request.rejection_reason}</p>}
+              </article>
+            )
+          })}
+          {state.items?.map(item => (
+            <article key={item.id} className="space-y-2 rounded-xl bg-white p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                {item.source === 'CUSTOMER_QR' && item.status !== 'CANCELLED' && <QrStatusBadge status="CONFIRMED" />}
+                <QrStatusBadge status={item.status} label={item.status === 'PENDING' ? 'Chờ pha chế' : undefined} />
+              </div>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <span className="min-w-0 break-words">{item.quantity} × {item.product_name}</span>
+                <span className="shrink-0 text-sm">{formatCurrency(item.unit_price)}{item.quantity > 1 && ' / món'}</span>
+              </div>
+              {Number(item.completed_quantity || 0) > 0 && Number(item.completed_quantity || 0) < Number(item.quantity) && <small className="block">Đã xong {item.completed_quantity}/{item.quantity}</small>}
+              {Number(item.served_quantity || 0) > 0 && Number(item.served_quantity || 0) < Number(item.quantity) && <small className="block">Đã phục vụ {item.served_quantity}/{item.quantity}</small>}
+            </article>
+          ))}
+        </div>
+      )}
+      {tab === 'help' && (
+        <div className="space-y-3">
+          <h2 className="text-xl font-bold">Hỗ trợ</h2>
+          {state.allowStaffCall !== false && <Button className="w-full gap-2" disabled={helpDisabled('CALL_STAFF')} onClick={() => help('CALL_STAFF')}><Bell size={18} />Gọi nhân viên</Button>}
+          {state.allowPaymentRequest !== false && <Button className="w-full gap-2" disabled={!hasOrder || helpDisabled('PAYMENT') || paymentRequested} onClick={() => help('PAYMENT')}><CreditCard size={18} />{paymentRequested ? 'Đã báo thanh toán' : 'Yêu cầu thanh toán'}</Button>}
+          <label className="block text-sm font-medium">Nội dung yêu cầu hỗ trợ<input className={`${cls} w-full mt-1`} maxLength={500} value={helpNote} onChange={e => setHelpNote(e.target.value)} placeholder="Ví dụ: 1 cà phê sữa gọi nhầm, hoặc cần thêm ghế" /></label>
+          <Button variant="outline" className="w-full gap-2" disabled={helpDisabled('CANCEL_ITEM')} onClick={() => help('CANCEL_ITEM')}>Yêu cầu hủy món</Button>
+          <Button variant="outline" className="w-full gap-2" disabled={helpDisabled('OTHER')} onClick={() => help('OTHER')}>Hỗ trợ khác</Button>
+          {state.help?.map(item => (
+            <div key={item.id} className="rounded-xl border border-brand-200 bg-white p-3 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <b>{helpLabels[item.type] || item.type}</b>
+                <QrStatusBadge status={item.status} label={item.status === 'PENDING' ? 'Chờ tiếp nhận' : undefined} />
+              </div>
+              {item.note && <p className="mt-1 break-words">{item.note}</p>}
+            </div>
+          ))}
+        </div>
+      )}
     </main>
     <Modal
       isOpen={showSubmitConfirmation && tab === 'cart'}
@@ -278,7 +413,10 @@ export function QrCustomerPage() {
       <ul className="divide-y divide-brand-100 dark:divide-brand-700">
         {cart.map((line, index) => (
           <li key={index} className="flex justify-between gap-3 py-2 first:pt-0">
-            <span className="min-w-0 break-words">{line.quantity} × {line.name}</span>
+            <div className="min-w-0 break-words">
+              <span>{line.quantity} × {line.name}</span>
+              <CartToppings toppings={toppingsOf(line)} />
+            </div>
             <span className="shrink-0">{formatCurrency(line.quantity * unitPriceOf(line))}</span>
           </li>
         ))}

@@ -73,7 +73,7 @@ export function BilliardPage() {
 
   const stopSession = useMutation({
     mutationFn: ({ tableId, sessionId }) => billiardApi.stop(tableId, sessionId),
-    onSuccess: async (saved, { tableId }) => {
+    onSuccess: async saved => {
       setError('')
       await queryClient.invalidateQueries({ queryKey: ['billiard-sessions'] })
       await queryClient.invalidateQueries({ queryKey: ['tables'] })
@@ -82,7 +82,6 @@ export function BilliardPage() {
         `Đã chốt ${formatTimeOnly(saved.startTime)} → ${formatTimeOnly(saved.endTime)} (${playTime}). Tổng tiền: ${formatCurrency(saved.totalAmount)}`,
         { duration: 5000, icon: '🎱' }
       )
-      setConfirmTableId(current => current === tableId ? null : current)
     },
     onError: async (err) => {
       setError(err.message)
@@ -236,12 +235,13 @@ export function BilliardPage() {
 
       <ConfirmModal
         isOpen={!!confirmTableId}
-        isLoading={pendingActions.has(confirmTableId)}
-        onClose={() => { if (!pendingRef.current.has(confirmTableId)) setConfirmTableId(null) }}
-        onConfirm={() => runForTable(confirmTableId, 'stop', stopSession, {
-          tableId: confirmTableId,
-          sessionId: sessionOf(confirmTableId)?.sessionId,
-        })}
+        onClose={() => setConfirmTableId(null)}
+        onConfirm={() => {
+          const sessionId = sessionOf(confirmTableId)?.sessionId
+          if (!sessionId) return
+          runForTable(confirmTableId, 'stop', stopSession, { tableId: confirmTableId, sessionId })
+          setConfirmTableId(null)
+        }}
         title="Kết thúc giờ chơi Bi-a"
         message={(() => {
           const session = sessionOf(confirmTableId)

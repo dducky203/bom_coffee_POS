@@ -8,8 +8,9 @@ let currentAudio = null
 let currentFinish = null
 let audioCtx = null
 let draining = false
-let aborted = false
+let activeJob = null
 let kdsActive = false
+let qrUnlocked = false
 const queue = []
 
 function unlock() {
@@ -36,16 +37,18 @@ function stopCurrentAudio() {
   finish?.()
 }
 
-function stop() {
-  aborted = true
-  queue.length = 0
+function stop(channel = 'kds') {
+  for (let i = queue.length - 1; i >= 0; i -= 1) {
+    if (queue[i].channel === channel) queue.splice(i, 1)
+  }
+  if (activeJob?.channel !== channel) return
+  activeJob.cancelled = true
+  stopCurrentAudio()
   try {
     window.speechSynthesis?.cancel()
   } catch {
     // ignore
   }
-  stopCurrentAudio()
-  draining = false
 }
 
 function playChime() {
@@ -133,11 +136,13 @@ function wait(ms) {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
 
-async function speakWithGoogle(text) {
+async function speakWithGoogle(text, job) {
   const blob = await api.get('/tts', {
     params: { text },
-    responseType: 'blob'
+    responseType: 'blob',
+    skipErrorToast: true,
   })
+  if (job.cancelled) return
   if (!blob || blob.size < 100) {
     throw new Error('tts-empty')
   }
@@ -160,24 +165,31 @@ function speakWithBrowser(text) {
     utterance.rate = 1.5
     utterance.pitch = 1
     utterance.volume = 1
-    utterance.onend = () => resolve()
-    utterance.onerror = () => reject(new Error('browser-tts-error'))
+    const done = error => {
+      if (currentFinish !== done) return
+      currentFinish = null
+      utterance.onend = null
+      utterance.onerror = null
+      if (error) reject(error)
+      else resolve()
+    }
+    currentFinish = done
+    utterance.onend = () => done()
+    utterance.onerror = () => done(new Error('browser-tts-error'))
     window.speechSynthesis.speak(utterance)
   })
 }
 
-async function playJob({ text, playAlert }) {
+async function playJob(job) {
+  const { text, playAlert } = job
   const chunks = splitVietnameseChunks(text)
-  if (playAlert) {
-    await playAlertMp3()
-    if (aborted) return
-  }
+  if (playAlert) await playAlertMp3()
   for (const chunk of chunks) {
-    if (aborted) return
+    if (job.cancelled) return
     try {
-      await speakWithGoogle(chunk)
+      await speakWithGoogle(chunk, job)
     } catch {
-      if (aborted) return
+      if (job.cancelled) return
       await speakWithBrowser(chunk)
     }
   }
@@ -186,32 +198,51 @@ async function playJob({ text, playAlert }) {
 async function drain() {
   if (draining) return
   draining = true
-  unlock()
-  while (queue.length && !aborted && getSoundEnabled()) {
-    const job = queue.shift()
+  let next = queue.findIndex(job => job.channel !== 'qr' || qrUnlocked)
+  while (next !== -1) {
+    const [job] = queue.splice(next, 1)
+    activeJob = job
+    unlock()
     try {
       await playJob(job)
     } catch (err) {
-      console.warn('Cannot speak Vietnamese announcement:', err)
-      playChime()
+      if (!job.cancelled) {
+        console.warn('Cannot speak Vietnamese announcement:', err)
+        playChime()
+      }
+    } finally {
+      activeJob = null
     }
-    if (!aborted && queue.length) {
-      await wait(250)
-    }
+    if (queue.length) await wait(250)
+    next = queue.findIndex(queued => queued.channel !== 'qr' || qrUnlocked)
   }
   draining = false
 }
 
 function enqueue(text, { playAlert = false, replaceReminders = false } = {}) {
   if (!kdsActive || !text || typeof window === 'undefined' || !getSoundEnabled()) return
-  aborted = false
   if (replaceReminders || playAlert) {
     for (let i = queue.length - 1; i >= 0; i -= 1) {
       if (queue[i].kind === 'reminder') queue.splice(i, 1)
     }
   }
-  if (queue.some(job => job.text === text)) return
-  queue.push({ text, playAlert, kind: replaceReminders ? 'reminder' : 'announce' })
+  if (queue.some(job => job.channel === 'kds' && job.text === text)) return
+  queue.push({ text, playAlert, kind: replaceReminders ? 'reminder' : 'announce', channel: 'kds' })
+  drain()
+}
+
+function announceQrOrder(tableName) {
+  if (!tableName) return
+  const text = `${tableName} có đơn mới`
+  if (queue.some(job => job.channel === 'qr' && job.text === text)) return
+  if (activeJob?.channel === 'qr' && activeJob.text === text && !activeJob.cancelled) return
+  queue.push({ text, playAlert: true, channel: 'qr' })
+  drain()
+}
+
+function unlockQrAnnouncements() {
+  qrUnlocked = true
+  unlock()
   drain()
 }
 
@@ -232,7 +263,7 @@ function announceNewOrder({ tableName, itemCount, items } = {}) {
 }
 
 function announcePendingQueue(groups = []) {
-  if (!groups.length || draining || queue.length || !kdsActive || !getSoundEnabled()) return false
+  if (!groups.length || draining || queue.some(job => job.channel === 'kds') || !kdsActive || !getSoundEnabled()) return false
   const text = groups.map(group => buildOrderAnnounceText(group, 'pending')).join(' ')
   enqueue(text, { playAlert: true, replaceReminders: true })
   return true
@@ -242,7 +273,7 @@ function remindPending(orderCount, itemCount) {
   const orders = Number(orderCount) || 0
   const dishes = Number(itemCount) || 0
   if (!orders && !dishes) return
-  if (draining || queue.length) return
+  if (draining || queue.some(job => job.channel === 'kds')) return
   enqueue(
     `Nhắc nhở. Còn ${orders} đơn, ${dishes} món đang chờ pha chế.`,
     { playAlert: true, replaceReminders: true }
@@ -270,6 +301,9 @@ export const audioService = {
   playChime,
   speakText,
   announceNewOrder,
+  announceQrOrder,
+  unlockQrAnnouncements,
+  stopQrAnnouncements: () => stop('qr'),
   announcePendingQueue,
   remindPending,
   getSoundEnabled,

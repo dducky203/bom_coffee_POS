@@ -54,6 +54,7 @@ async function setup(page, initial, { sound = false } = {}) {
     if (url.pathname === '/api/v1/kds/preparation') {
       const body = route.request().postDataJSON()
       state.requests.push(body)
+      await state.beforePreparation?.(body)
       if (state.rejectNext) {
         state.rejectNext = false
         return route.fulfill({ status: 409, json: { success: false, message: 'Món đã thay đổi trên thiết bị khác', errorCode: 'STALE_PREPARATION' } })
@@ -116,6 +117,13 @@ test('new KDS work reads table, quantity, dish and note when sound is enabled', 
   expect(spoken[0]).toContain('Bàn 91 có đơn mới')
   expect(spoken[0]).toContain('2 Cà phê sữa')
   expect(spoken[0]).toContain('Ít đường')
+
+  state.queue.push(item(92, 1, { source: 'CUSTOMER_QR' }))
+  await state.emit()
+  await expect.poll(() => spoken).toEqual([
+    'Bàn 91 có đơn mới. 2 Cà phê sữa, Ít đường.',
+    'Bàn 92 có món cần pha. 1 Nước cam.',
+  ])
   expect(state.errors).toEqual([])
 })
 
@@ -242,8 +250,9 @@ test('cancelling one table leaves the other table in the group; stale cancellati
   state.rejectNext = true
   await dialog.getByRole('button', { name: 'Xác nhận hủy', exact: true }).click()
   await expect.poll(() => state.requests.length).toBe(1)
-  await expect(dialog.getByRole('button', { name: 'Xác nhận hủy', exact: true })).toBeEnabled()
+  await expect(dialog).toHaveCount(0)
   expect(state.queue[1].status).toBe('IN_PROGRESS')
+  await line.getByRole('button', { name: 'Hủy món', exact: true }).click()
   await dialog.getByRole('button', { name: 'Xác nhận hủy', exact: true }).click()
   await expect(dialog).toHaveCount(0)
   await expect(page.getByLabel('Tổng cần làm: 1 món', { exact: true })).toBeVisible()
@@ -265,6 +274,50 @@ test('service staff can deliver directly from Order and KDS clears without baris
   await expect(page.getByRole('region', { name: 'Dòng 2 của Bàn 2', exact: true })).toBeVisible()
   await expectNoKitchenWorkflow(page)
   expect(state.errors).toEqual([])
+})
+
+test('a pending line keeps other cancel and delivery controls usable', async ({ page }) => {
+  const first = item(1, 2)
+  const second = item(2, 1, { order: first.order })
+  const third = item(3, 1, { order: first.order })
+  const state = await setup(page, [first, second, third])
+  let resume
+  state.beforePreparation = () => new Promise(resolve => { resume = resolve })
+  try {
+    const firstLine = page.getByRole('region', { name: 'Dòng 1 của Bàn 1', exact: true })
+    const otherLine = page.getByRole('region', { name: 'Dòng 2 của Bàn 1', exact: true })
+    await firstLine.getByRole('button', { name: 'Hủy món', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Hủy món', exact: true })
+    await dialog.getByRole('button', { name: 'Xác nhận hủy', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect.poll(() => state.requests.length).toBe(1)
+    await expect(firstLine.getByRole('button', { name: 'Hủy món', exact: true })).toBeDisabled()
+    await otherLine.getByRole('button', { name: 'Hủy món', exact: true }).click()
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Hủy', exact: true }).click()
+    state.beforePreparation = undefined
+    resume()
+    await expect(firstLine).toHaveCount(0)
+
+    await page.goto('/order/1')
+    state.beforePreparation = () => new Promise(resolve => { resume = resolve })
+    const deliverButtons = page.getByRole('button', { name: 'Đã giao 1', exact: true })
+    await deliverButtons.first().click()
+    await expect.poll(() => state.requests.length).toBe(2)
+    await expect(deliverButtons.first()).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Thanh toán & trả bàn', exact: true })).toBeDisabled()
+    await deliverButtons.last().click()
+    await expect(deliverButtons.last()).toBeDisabled()
+    expect(state.requests).toHaveLength(2)
+    state.beforePreparation = undefined
+    resume()
+    await expect(deliverButtons).toHaveCount(0)
+    expect(state.requests.map(request => request.items[0].itemId)).toEqual([1, 2, 3])
+    await expect(page.getByRole('button', { name: 'Thanh toán & trả bàn', exact: true })).toBeEnabled()
+  } finally {
+    state.beforePreparation = undefined
+    resume?.()
+  }
 })
 
 test('historical rows stay hidden and only submitted work appears after reconnect', async ({ page }) => {
@@ -338,7 +391,7 @@ test('return-table checkout previews the deduction and cancellation removes only
   await page.getByRole('button', { name: 'Thanh toán & trả bàn', exact: true }).click()
   await expect.poll(() => state.checkoutRequests.length).toBe(1)
   expect(state.checkoutRequests[0].payments[0].amount).toBe(30000)
-  await expect(page).toHaveURL('http://127.0.0.1:4175/')
+  await expect(page).toHaveURL('/dashboard')
   await page.goto('/kds')
   await expect(page.getByRole('region', { name: 'Dòng 1 của Bàn 1', exact: true })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Dòng 2 của Bàn 2', exact: true })).toBeVisible()

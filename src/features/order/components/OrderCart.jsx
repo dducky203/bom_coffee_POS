@@ -7,13 +7,14 @@ import { durationSecondsBetween, formatCurrency, formatPlayDuration, formatTimeO
 
 export function OrderCart({
   isCartOpen, setIsCartOpen, isDesktopCartVisible, setIsDesktopCartVisible,
-  cart, table, customerName, setCustomerName, order, showCartOptions, setShowCartOptions,
-  setShowCancelOrderModal, cancelWholeOrder, isBilliard, finishedSessions, liveBilliard,
+  cart, table, takeaway, missingTakeawayName, customerName, setCustomerName, order, showCartOptions, setShowCartOptions,
+  setShowCancelOrderModal, isBilliard, finishedSessions, liveBilliard,
   startBilliard, stopBilliard, onRequestStartBilliard, lastStoppedBilliardSessionId, playingElapsed, now, activeOrderItems, cancelledOrderItems,
-  updateAllItemsStatus, cancelOrderItem, setCancelItemTarget, updateItemStatus, itemStatusLabel,
+  pendingItemIds, lineActionsDisabled, orderWritePending, onServeItems, setCancelItemTarget, itemStatusLabel,
   removeItem, changeQty, error, totalAmount, payTiming, setPayTiming, paymentMethod, setPaymentMethod, hasQrVisit,
   PAYMENT_METHODS, sendOrder, checkout, numericTableId, onEditQuantity, checkoutCancellation, checkoutTotal
 }) {
+  const readyItems = activeOrderItems.filter(item => availableFor(item, 'SERVE') > 0)
   const handlePrint = (e) => {
     if (e) {
       e.preventDefault()
@@ -81,7 +82,7 @@ export function OrderCart({
                         <div className="absolute right-0 top-full mt-1 z-20 min-w-[160px] rounded-xl border border-brand-200 dark:border-brand-700 bg-white dark:bg-brand-900 shadow-lg py-1 overflow-hidden">
                           <button
                             type="button"
-                            disabled={cancelWholeOrder.isPending}
+                            disabled={orderWritePending}
                             onClick={() => {
                               setShowCartOptions(false)
                               setShowCancelOrderModal(true)
@@ -89,7 +90,7 @@ export function OrderCart({
                             className="w-full min-h-11 flex items-center gap-2 px-3 py-2 text-left text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors disabled:opacity-50"
                           >
                             <Ban size={14} />
-                            Hủy đơn & trả bàn
+                            {takeaway ? 'Hủy đơn mang về' : 'Hủy đơn & trả bàn'}
                           </button>
                         </div>
                       </>
@@ -109,13 +110,18 @@ export function OrderCart({
                 </button>
               </div>
             </div>
-            <input
-              type="text"
-              placeholder="Tên chủ bàn / Khách hàng (Tùy chọn)"
-              value={customerName}
-              onChange={(e) => setCustomerName(e.target.value)}
-              className="w-full min-h-11 px-3 py-2 border border-brand-200/80 dark:border-brand-700 rounded-lg text-sm outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 bg-white dark:bg-brand-900 text-brand-900 dark:text-brand-50 placeholder:text-brand-400"
-            />
+            <label className="block space-y-1">
+              {takeaway && <span className="block text-sm font-semibold text-brand-800 dark:text-brand-100">Tên khách hàng (bắt buộc)</span>}
+              <input
+                type="text"
+                placeholder={takeaway ? 'Nhập tên khách mang về' : 'Tên chủ bàn / Khách hàng (Tùy chọn)'}
+                required={takeaway}
+                maxLength={100}
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                className="w-full min-h-11 px-3 py-2 border border-brand-200/80 dark:border-brand-700 rounded-lg text-sm outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 bg-white dark:bg-brand-900 text-brand-900 dark:text-brand-50 placeholder:text-brand-400"
+              />
+            </label>
           </div>
 
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
@@ -196,14 +202,11 @@ export function OrderCart({
                       Món đã gửi bếp ({activeOrderItems.length})
                     </p>
                   </div>
-                  {activeOrderItems.some(i => availableFor(i, 'SERVE') > 0) && (
+                  {readyItems.length > 0 && (
                     <button
                       type="button"
-                      disabled={updateAllItemsStatus.isPending}
-                      onClick={() => {
-                        const ready = activeOrderItems.filter(i => availableFor(i, 'SERVE') > 0)
-                        updateAllItemsStatus.mutate({ items: ready })
-                      }}
+                      disabled={lineActionsDisabled || readyItems.some(item => pendingItemIds.has(item.id))}
+                      onClick={() => onServeItems(readyItems)}
                       className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-950/60 hover:bg-emerald-200 dark:hover:bg-emerald-900/80 rounded-lg border border-emerald-300 dark:border-emerald-700/60 transition-colors disabled:opacity-50 shrink-0"
                       title="Xác nhận đã bưng toàn bộ đồ uống ra bàn"
                     >
@@ -218,6 +221,7 @@ export function OrderCart({
                     const counts = quantities(item)
                     const isDone = item.status === 'DONE' || item.status === 'SERVED'
                     const isPending = item.status === 'PENDING'
+                    const actionsDisabled = lineActionsDisabled || pendingItemIds.has(item.id)
                     return (
                       <div
                         key={item.id}
@@ -237,8 +241,8 @@ export function OrderCart({
                                 Lưu ý: {item.note}
                               </p>
                             )}
-                            {counts.PENDING > 0 && !item.startedQuantity && <button type="button" onClick={() => onEditQuantity(item)}
-                              className="min-h-11 px-2 text-xs font-semibold text-brand-700 dark:text-brand-300 underline">Sửa số lượng</button>}
+                            {counts.PENDING > 0 && !item.startedQuantity && <button type="button" disabled={actionsDisabled} onClick={() => onEditQuantity(item)}
+                              className="min-h-11 px-2 text-xs font-semibold text-brand-700 dark:text-brand-300 underline disabled:opacity-50">Sửa số lượng</button>}
                             <p className="text-xs text-brand-500 mt-1">Chưa giao {availableFor(item, 'SERVE')} · Đã giao {counts.SERVED}</p>
                           </div>
 
@@ -257,7 +261,7 @@ export function OrderCart({
 
                             <button
                               type="button"
-                              disabled={cancelOrderItem.isPending}
+                              disabled={actionsDisabled}
                               onClick={() => setCancelItemTarget(item)}
                               className="p-1.5 text-red-500 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg transition-all active:scale-95 disabled:opacity-50"
                               title="Hủy món (hết hàng / khách đổi món)"
@@ -269,8 +273,8 @@ export function OrderCart({
                             {availableFor(item, 'SERVE') > 0 && (
                               <button
                                 type="button"
-                                disabled={updateItemStatus.isPending}
-                                onClick={() => updateItemStatus.mutate({ item })}
+                                disabled={actionsDisabled}
+                                onClick={() => onServeItems([item])}
                                 className="flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-500 rounded-lg shadow-sm transition-all active:scale-95 disabled:opacity-50"
                                 title="Xác nhận món này đã bưng ra bàn"
                               >
@@ -437,7 +441,7 @@ export function OrderCart({
             </div>
             <Button
               className="w-full h-12 text-base shadow-md"
-              disabled={cart.length === 0 || sendOrder.isPending}
+              disabled={cart.length === 0 || missingTakeawayName || orderWritePending}
               onClick={() => sendOrder.mutate(payTiming === 'BEFORE')}
             >
               {sendOrder.isPending
@@ -448,9 +452,9 @@ export function OrderCart({
             </Button>
             {order && activeOrderItems.some(item => availableFor(item, 'SERVE') > 0) && (
               <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 p-3 text-xs leading-relaxed text-brand-800 dark:text-brand-200 space-y-1">
-                <p>Trả bàn sẽ hủy {checkoutCancellation.quantity} món chưa giao, trừ {formatCurrency(checkoutCancellation.amount)}.</p>
-                <p className="font-bold">Cần thanh toán khi trả bàn: {formatCurrency(checkoutTotal)}</p>
-                <p>Hãy xác nhận đúng các món đã ra bàn trước khi thanh toán.{!hasQrVisit && ' Gửi & thanh toán trả trước vẫn giữ món để pha.'}</p>
+                <p>{takeaway ? 'Đóng đơn' : 'Trả bàn'} sẽ hủy {checkoutCancellation.quantity} món chưa giao, trừ {formatCurrency(checkoutCancellation.amount)}.</p>
+                <p className="font-bold">Cần thanh toán khi {takeaway ? 'đóng đơn' : 'trả bàn'}: {formatCurrency(checkoutTotal)}</p>
+                <p>Hãy xác nhận đúng các món đã {takeaway ? 'giao cho khách' : 'ra bàn'} trước khi thanh toán.{!hasQrVisit && ' Gửi & thanh toán trả trước vẫn giữ món để pha.'}</p>
               </div>
             )}
             <div className={`grid ${order ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
@@ -458,11 +462,13 @@ export function OrderCart({
                 <Button
                   variant="outline"
                   className="w-full h-11 border-brand-300 dark:border-brand-700 text-brand-800 dark:text-brand-200 hover:bg-brand-100 dark:hover:bg-brand-800 font-bold shadow-sm px-1 text-xs"
-                  disabled={checkout.isPending}
+                  disabled={missingTakeawayName || orderWritePending}
                   onClick={() => checkout.mutate()}
                 >
                   {checkout.isPending
                     ? 'Đang xử lý...'
+                    : takeaway
+                      ? 'Thanh toán đơn'
                     : payTiming === 'BEFORE'
                       ? 'Trả bàn'
                       : 'Thanh toán & trả bàn'}

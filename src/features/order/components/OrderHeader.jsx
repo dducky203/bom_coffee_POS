@@ -1,23 +1,23 @@
 import { ChevronLeft, PanelRightClose, PanelRightOpen } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
-export function OrderHeader({ table, customerName, cartItemCount, isDesktopCartVisible, setIsDesktopCartVisible }) {
+export function OrderHeader({ table, backPath, takeaway, customerName, cartItemCount, isDesktopCartVisible, setIsDesktopCartVisible }) {
   const navigate = useNavigate()
 
   return (
     <div className="flex items-center justify-between gap-4 mb-4 shrink-0 pt-2 lg:pt-0">
       <div className="flex items-center gap-3">
         <button
-          onClick={() => navigate('/dashboard')}
+          onClick={() => navigate(backPath)}
           className="p-2 hover:bg-brand-100 dark:hover:bg-brand-800 rounded-xl text-brand-600 dark:text-brand-300 transition-colors"
-          title="Quay lại danh sách bàn"
+          title={takeaway ? 'Quay lại danh sách đơn mang về' : 'Quay lại danh sách bàn'}
         >
           <ChevronLeft size={24} />
         </button>
         <div>
           <h1 className="text-xl sm:text-2xl font-black text-brand-900 dark:text-brand-50 tracking-tight">Order - {table?.name || 'Bàn'}</h1>
           <p className="text-brand-500 dark:text-brand-400 text-xs">
-            {customerName?.trim() ? `Chủ bàn: ${customerName.trim()}` : 'Chọn món thêm vào giỏ order'}
+            {customerName?.trim() ? `${takeaway ? 'Khách hàng' : 'Chủ bàn'}: ${customerName.trim()}` : 'Chọn món thêm vào giỏ order'}
           </p>
         </div>
       </div>

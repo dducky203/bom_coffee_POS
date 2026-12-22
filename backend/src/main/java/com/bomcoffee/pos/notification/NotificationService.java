@@ -1,16 +1,21 @@
 package com.bomcoffee.pos.notification;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
 import java.io.IOException;
-import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class NotificationService {
 
     private final SimpMessagingTemplate messagingTemplate;
@@ -18,54 +23,56 @@ public class NotificationService {
 
     public SseEmitter subscribeQrTable(Long tableId) {
         var emitter = new SseEmitter(30 * 60 * 1000L);
-        var listeners = qrListeners.computeIfAbsent(tableId, ignored -> new CopyOnWriteArrayList<>());
-        listeners.add(emitter);
-        Runnable remove = () -> {
-            listeners.remove(emitter);
-            if (listeners.isEmpty()) qrListeners.remove(tableId, listeners);
-        };
+        Runnable remove = () -> removeQrListener(tableId, emitter);
         emitter.onCompletion(remove);
         emitter.onTimeout(remove);
         emitter.onError(ignored -> remove.run());
-        try { emitter.send(SseEmitter.event().name("ready").data("ready")); }
-        catch (IOException exception) { remove.run(); emitter.completeWithError(exception); }
+        qrListeners.compute(tableId, (id, listeners) -> {
+            var active = listeners == null ? new CopyOnWriteArrayList<SseEmitter>() : listeners;
+            active.add(emitter);
+            return active;
+        });
+        sendQrEvent(tableId, emitter, "ready");
         return emitter;
     }
 
-    private void notifyQrTable(Long tableId, boolean closed) {
-        List<SseEmitter> listeners = qrListeners.get(tableId);
-        if (listeners == null) return;
-        for (var emitter : listeners) {
-            try {
-                emitter.send(SseEmitter.event().name(closed ? "closed" : "refresh").data(closed ? "closed" : "refresh"));
-                if (closed) emitter.complete();
-            } catch (IOException exception) { emitter.completeWithError(exception); }
+    private void removeQrListener(Long tableId, SseEmitter emitter) {
+        qrListeners.computeIfPresent(tableId, (id, listeners) -> {
+            listeners.remove(emitter);
+            return listeners.isEmpty() ? null : listeners;
+        });
+    }
+
+    private void sendQrEvent(Long tableId, SseEmitter emitter, String event) {
+        try {
+            emitter.send(SseEmitter.event().name(event).data(event));
+            if ("closed".equals(event)) {
+                removeQrListener(tableId, emitter);
+                emitter.complete();
+            }
+        } catch (IOException | IllegalStateException exception) {
+            // The servlet container handles failures writing to the response.
+            removeQrListener(tableId, emitter);
+            log.debug("QR event {} could not be sent for table {}", event, tableId, exception);
         }
     }
 
     public void broadcastQrMenuUpdate() {
-        Runnable send = () -> qrListeners.values().forEach(listeners -> {
-            for (var emitter : listeners) {
-                try { emitter.send(SseEmitter.event().name("menu").data("menu")); }
-                catch (IOException exception) { emitter.completeWithError(exception); }
-            }
-        });
-        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
-            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                    new org.springframework.transaction.support.TransactionSynchronization() {
-                        @Override public void afterCommit() { send.run(); }
-                    });
-        } else send.run();
+        afterCommit(() -> qrListeners.forEach((tableId, listeners) ->
+                listeners.forEach(emitter -> sendQrEvent(tableId, emitter, "menu"))));
     }
 
     private void sendAfterCommit(String destination, Object payload) {
-        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
-            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                    new org.springframework.transaction.support.TransactionSynchronization() {
-                        @Override public void afterCommit() { messagingTemplate.convertAndSend(destination, payload); }
-                    });
+        afterCommit(() -> messagingTemplate.convertAndSend(destination, payload));
+    }
+
+    private void afterCommit(Runnable send) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { send.run(); }
+            });
         } else {
-            messagingTemplate.convertAndSend(destination, payload);
+            send.run();
         }
     }
 
@@ -81,12 +88,12 @@ public class NotificationService {
      */
     public void broadcastTableUpdate(Long tableId, Object payload) {
         sendAfterCommit("/topic/orders/" + tableId, payload);
-        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
-            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                    new org.springframework.transaction.support.TransactionSynchronization() {
-                        @Override public void afterCommit() { notifyQrTable(tableId, payload instanceof java.util.Map<?, ?> map && "QR_SESSION_CLOSED".equals(map.get("type"))); }
-            });
-        } else notifyQrTable(tableId, payload instanceof java.util.Map<?, ?> map && "QR_SESSION_CLOSED".equals(map.get("type")));
+        String event = payload instanceof Map<?, ?> map && "QR_SESSION_CLOSED".equals(map.get("type"))
+                ? "closed" : "refresh";
+        afterCommit(() -> {
+            var listeners = qrListeners.get(tableId);
+            if (listeners != null) listeners.forEach(emitter -> sendQrEvent(tableId, emitter, event));
+        });
     }
 
     /**

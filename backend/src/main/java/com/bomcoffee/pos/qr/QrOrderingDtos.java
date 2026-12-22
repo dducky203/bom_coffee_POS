@@ -17,6 +17,7 @@ public final class QrOrderingDtos {
     public record HelpRequest(@NotBlank String type, @Size(max = 500) String note) {}
     public record RejectRequest(@NotBlank @Size(max = 500) String reason) {}
     public record ConfirmRequest(List<Integer> lineIndexes, String rejectionReason) {}
+    public record OrderAnnouncement(Long id, String tableName) {}
     public record SettingsRequest(boolean enabled, boolean autoConfirm, boolean soundEnabled,
                                   boolean allowReorder, boolean showTotal, boolean allowStaffCall,
                                   boolean allowPaymentRequest, int maxLines, int maxQuantity,

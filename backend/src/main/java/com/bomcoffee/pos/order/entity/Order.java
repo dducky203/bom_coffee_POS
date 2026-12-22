@@ -3,6 +3,7 @@ package com.bomcoffee.pos.order.entity;
 import com.bomcoffee.pos.billiard.entity.BilliardSession;
 import com.bomcoffee.pos.common.enums.OrderItemStatus;
 import com.bomcoffee.pos.common.enums.OrderStatus;
+import com.bomcoffee.pos.common.exception.BusinessException;
 import com.bomcoffee.pos.payment.entity.Payment;
 import com.bomcoffee.pos.table.entity.RestaurantTable;
 import com.bomcoffee.pos.user.entity.User;
@@ -89,6 +90,20 @@ public class Order {
 
     @UpdateTimestamp
     private LocalDateTime updatedAt;
+
+    public void applyCustomerName(String suppliedName) {
+        if (suppliedName != null && !suppliedName.isBlank()) {
+            String trimmed = suppliedName.strip();
+            setCustomerName(trimmed.length() > 100 ? trimmed.substring(0, 100) : trimmed);
+        }
+        requireTakeawayName();
+    }
+
+    public void requireTakeawayName() {
+        if (table != null && table.isTakeaway() && (customerName == null || customerName.isBlank())) {
+            throw new BusinessException("Vui lòng nhập tên khách cho đơn mang về.", "TAKEAWAY_CUSTOMER_NAME_REQUIRED");
+        }
+    }
 
     public void recalculate() {
         if (items == null) {

@@ -5,6 +5,7 @@ import { qrApi } from '../../shared/lib/api'
 import { formatCurrency, formatDateTime } from '../../shared/lib/utils'
 import { Select } from '../../shared/components/Select'
 import { Button } from '../../shared/components/Button'
+import { QrStatusBadge } from './QrStatusBadge'
 
 const statuses = [
   { value: 'RESOLVED', label: 'Đã xử lý' }, { value: '', label: 'Tất cả' },
@@ -53,7 +54,7 @@ export function QrHistoryPanel({ tables, products }) {
     {isLoading && <p className="text-brand-500">Đang tải lịch sử...</p>}
     {!isLoading && !data?.items?.length && <p className="text-brand-500">Không có yêu cầu phù hợp bộ lọc.</p>}
     <div className="grid gap-3 md:grid-cols-2">{data?.items?.map(request => <article key={request.id} className="rounded-xl border border-brand-200 p-3 dark:border-brand-700">
-      <div className="flex flex-wrap justify-between gap-2"><b>{request.table_name} · #{request.id}</b><span className="text-sm">{statuses.find(item => item.value === request.status)?.label || request.status}</span></div>
+      <div className="flex flex-wrap items-center justify-between gap-2"><b>{request.table_name} · #{request.id}</b><QrStatusBadge status={request.status} /></div>
       <p className="text-xs text-brand-500">{formatDateTime(request.created_at)} · {formatCurrency(request.estimated_total)}</p>
       <ul className="mt-2 space-y-1 text-sm">{parse(request.items_json).map((line, index) => <li key={index}>{line.quantity} × {productName(line.productId)}{request.unit_prices?.[index] != null && ` · ${formatCurrency(Number(request.unit_prices[index]) * Number(line.quantity))}`}{request.status === 'PARTIAL' && !parse(request.accepted_indexes).includes(index) ? ' · Không nhận' : ''}</li>)}</ul>
       {request.rejection_reason && <p className="mt-2 text-sm text-red-600">Lý do: {request.rejection_reason}</p>}

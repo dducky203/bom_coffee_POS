@@ -1,5 +1,6 @@
 package com.bomcoffee.pos.qr;
 
+import com.bomcoffee.pos.qr.QrOrderingDtos.OrderAnnouncement;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -35,11 +36,11 @@ public class QrRequestJdbcRepository {
                 Integer.class, sessionId);
     }
 
-    public void insertSubmission(long sessionId, String key, String itemsJson, BigDecimal total) {
+    public void insertSubmission(long sessionId, String key, String itemsJson, BigDecimal total, boolean announceNewOrder) {
         jdbc.update("""
-                INSERT INTO qr_order_requests(session_id,idempotency_key,status,items_json,estimated_total)
-                VALUES (?,?,'PENDING',?,?)
-                """, sessionId, key, itemsJson, total);
+                INSERT INTO qr_order_requests(session_id,idempotency_key,status,items_json,estimated_total,created_at,announce_new_order)
+                VALUES (?,?,'PENDING',?,?,NOW(6),?)
+                """, sessionId, key, itemsJson, total, announceNewOrder);
     }
 
     public Map<String, Object> findSubmissionResult(long sessionId, String key) {
@@ -62,12 +63,23 @@ public class QrRequestJdbcRepository {
 
     public List<Map<String, Object>> findPending() {
         return jdbc.queryForList("""
-                SELECT r.id,r.status,r.items_json,r.estimated_total,r.created_at,t.name table_name,t.id table_id
+                SELECT r.id,r.status,r.items_json,r.estimated_total,r.created_at,t.name table_name,t.id table_id,
+                       GREATEST(0, TIMESTAMPDIFF(SECOND, r.created_at, NOW(6))) AS wait_seconds
                 FROM qr_order_requests r JOIN table_sessions s ON s.id=r.session_id
                 JOIN restaurant_tables t ON t.id=s.table_id JOIN orders o ON o.id=s.order_id
                 WHERE r.status='PENDING' AND s.status IN ('ACTIVE','PAYMENT_REQUESTED') AND o.status='OPEN'
                 ORDER BY r.created_at
                 """);
+    }
+
+    public List<OrderAnnouncement> findRecentAnnouncements() {
+        return jdbc.query("""
+                SELECT r.id,t.name table_name
+                FROM qr_order_requests r JOIN table_sessions s ON s.id=r.session_id
+                JOIN restaurant_tables t ON t.id=s.table_id
+                WHERE r.announce_new_order=TRUE
+                ORDER BY r.id DESC LIMIT 50
+                """, (rs, rowNum) -> new OrderAnnouncement(rs.getLong("id"), rs.getString("table_name")));
     }
 
     public record HistoryRows(List<Map<String, Object>> items, long total) {}
@@ -146,7 +158,8 @@ public class QrRequestJdbcRepository {
 
     public List<Map<String, Object>> findPendingHelp() {
         return jdbc.queryForList("""
-                SELECT h.id,h.type,h.status,h.note,h.created_at,t.id table_id,t.name table_name
+                SELECT h.id,h.type,h.status,h.note,h.created_at,t.id table_id,t.name table_name,
+                       GREATEST(0, TIMESTAMPDIFF(SECOND, h.created_at, NOW(6))) AS wait_seconds
                 FROM qr_service_requests h JOIN table_sessions s ON s.id=h.session_id
                 JOIN restaurant_tables t ON t.id=s.table_id
                 WHERE h.status IN ('PENDING','ACKNOWLEDGED') ORDER BY h.created_at

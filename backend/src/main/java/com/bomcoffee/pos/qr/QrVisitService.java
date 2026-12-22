@@ -13,6 +13,7 @@ import com.bomcoffee.pos.table.service.TableService;
 import com.bomcoffee.pos.user.entity.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -79,9 +80,15 @@ public class QrVisitService {
         if (accessToken == null || !accessToken.matches("[a-f0-9]{64}")) {
             throw new BusinessException("Phiên QR không hợp lệ", "QR_SESSION_INVALID");
         }
+        if (lock) {
+            Long tableId = sessions.findTableIdByToken(accessToken).orElseThrow(() ->
+                    new BusinessException("Phiên truy cập không hợp lệ. Vui lòng quét lại mã QR.", "QR_SESSION_INVALID"));
+            lockTable(tableId);
+        }
         var session = sessions.findByToken(accessToken, lock).orElseThrow(() ->
                 new BusinessException("Phiên truy cập không hợp lệ. Vui lòng quét lại mã QR.", "QR_SESSION_INVALID"));
-        if ("CLOSED".equals(session.get("status")) || !"OPEN".equals(session.get("order_status"))) {
+        if ("CLOSED".equals(session.get("status"))
+                || (session.get("order_id") != null && !"OPEN".equals(session.get("order_status")))) {
             throw new BusinessException("Phiên phục vụ đã kết thúc. Vui lòng liên hệ nhân viên.", "QR_SESSION_CLOSED");
         }
         if (expiredToken(session, config)) {
@@ -99,19 +106,19 @@ public class QrVisitService {
         return issuedAt != null && issuedAt.plusHours(number(config, "session_token_hours")).isBefore(LocalDateTime.now());
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public SessionInfo join(String qrToken) {
         var config = settings.settings();
         requireEnabled(config);
         return joinTableSession(tables.getTableByQrToken(qrToken).getId(), null, config);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public SessionInfo joinTable(Long tableId, Long expectedSessionId) {
         var config = settings.settings();
         requireEnabled(config);
         RestaurantTable table = tables.getTableById(tableId);
-        if (!table.isActive() || Boolean.FALSE.equals(table.getQrEnabled())) {
+        if (table.isTakeaway() || !table.isActive() || Boolean.FALSE.equals(table.getQrEnabled())) {
             throw new BusinessException("Mã QR của bàn đang tạm ngừng hoạt động", "QR_DISABLED");
         }
         return joinTableSession(table.getId(), expectedSessionId, config);
@@ -131,12 +138,12 @@ public class QrVisitService {
         return session(row, true);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Creation<SessionInfo> open(Long tableId, User user) {
         requireEnabled(settings.settings());
         lockTable(tableId);
         RestaurantTable table = tables.getTableById(tableId);
-        if (!table.isActive() || !Boolean.TRUE.equals(table.getQrEnabled())) {
+        if (table.isTakeaway() || !table.isActive() || !Boolean.TRUE.equals(table.getQrEnabled())) {
             throw new BusinessException("Bàn chưa bật QR", "QR_DISABLED");
         }
         var current = lifecycle.findJoinableSession(tableId);
@@ -150,12 +157,14 @@ public class QrVisitService {
 
     private Map<String, Object> startSession(Long tableId, User user) {
         var order = orders.getActiveOrderByTable(tableId);
-        if (order == null) {
-            var request = new CreateOrderRequest();
-            request.setTableId(tableId);
-            order = orders.createOrder(request, user);
-        }
-        return sessions.createSession(tableId, order.getId(), token(), user == null ? null : user.getId());
+        return sessions.createSession(tableId, order == null ? null : order.getId(), token(), user == null ? null : user.getId());
+    }
+
+    void ensureOrder(Map<String, Object> session) {
+        if (session.get("order_id") != null && "SERVING".equals(session.get("table_status"))) return;
+        var request = new CreateOrderRequest();
+        request.setTableId(((Number) session.get("table_id")).longValue());
+        orders.createOrder(request, null);
     }
 
     public Map<String, Object> menu(String accessToken) {

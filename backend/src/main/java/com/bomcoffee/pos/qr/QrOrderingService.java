@@ -11,6 +11,7 @@ import com.bomcoffee.pos.product.repository.ToppingRepository;
 import com.bomcoffee.pos.qr.QrOrderingDtos.ConfirmRequest;
 import com.bomcoffee.pos.qr.QrOrderingDtos.Creation;
 import com.bomcoffee.pos.qr.QrOrderingDtos.HelpRequest;
+import com.bomcoffee.pos.qr.QrOrderingDtos.OrderAnnouncement;
 import com.bomcoffee.pos.qr.QrOrderingDtos.RejectRequest;
 import com.bomcoffee.pos.qr.QrOrderingDtos.SubmitRequest;
 import com.bomcoffee.pos.user.entity.User;
@@ -20,6 +21,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -75,7 +77,7 @@ public class QrOrderingService {
         }
     }
 
-    @Transactional(rollbackFor = JsonProcessingException.class)
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = JsonProcessingException.class)
     public Creation<Map<String, Object>> submit(String accessToken, SubmitRequest body) throws JsonProcessingException {
         var config = settings.settings();
         var session = visits.requireSession(accessToken, true, config);
@@ -125,7 +127,7 @@ public class QrOrderingService {
         int pending = requests.countPendingSubmissions(sessionId);
         if (pending >= 5) throw new BusinessException("Bàn đang có nhiều yêu cầu chờ xác nhận", "QR_REQUEST_LIMIT");
         try {
-            requests.insertSubmission(sessionId, body.idempotencyKey(), incomingJson, estimatedTotal);
+            requests.insertSubmission(sessionId, body.idempotencyKey(), incomingJson, estimatedTotal, pending == 0);
         } catch (DuplicateKeyException duplicate) {
             var existing = requests.findSubmission(sessionId, body.idempotencyKey()).orElseThrow(() -> duplicate);
             return checkReplay(existing, incomingJson);
@@ -136,6 +138,7 @@ public class QrOrderingService {
             AddItemRequest line = body.items().get(index);
             requests.insertSnapshot(requestId, index, line.getProductId(), line.getQuantity(), unitPrices.get(index));
         }
+        visits.ensureOrder(session);
         if (enabled(config, "auto_confirm")) {
             confirm(requestId, null, null);
             created.put("status", "CONFIRMED");
@@ -157,6 +160,10 @@ public class QrOrderingService {
         var pending = requests.findPending();
         normalizeRequestJson(pending);
         return pending;
+    }
+
+    public List<OrderAnnouncement> recentAnnouncements() {
+        return requests.findRecentAnnouncements();
     }
 
     public Map<String, Object> requestHistory(String status, Long tableId, LocalDate from, LocalDate to,
@@ -233,7 +240,7 @@ public class QrOrderingService {
         return Map.of("id", id, "status", "REJECTED");
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Creation<Map<String, Object>> help(String accessToken, HelpRequest body) {
         var config = settings.settings();
         var session = visits.requireSession(accessToken, true, config);
@@ -242,6 +249,8 @@ public class QrOrderingService {
         if (!Set.of("CALL_STAFF", "PAYMENT", "CANCEL_ITEM", "OTHER").contains(body.type())) throw new BusinessException("Loại yêu cầu không hợp lệ", "QR_INVALID_HELP");
         if ("CALL_STAFF".equals(body.type()) && !enabled(config, "allow_staff_call")) throw new BusinessException("Gọi nhân viên qua QR đang tạm tắt", "QR_HELP_DISABLED");
         if ("PAYMENT".equals(body.type()) && !enabled(config, "allow_payment_request")) throw new BusinessException("Yêu cầu thanh toán qua QR đang tạm tắt", "QR_PAYMENT_DISABLED");
+        if ("PAYMENT".equals(body.type()) && session.get("order_id") == null)
+            throw new BusinessException("Bàn chưa có đơn để thanh toán.", "QR_NO_ORDER_TO_PAY");
         if (Set.of("CANCEL_ITEM", "OTHER").contains(body.type()) && (body.note() == null || body.note().isBlank()))
             throw new BusinessException("Vui lòng ghi nội dung yêu cầu", "QR_HELP_NOTE_REQUIRED");
         var existing = requests.findOpenHelpRequest(sessionId, body.type());

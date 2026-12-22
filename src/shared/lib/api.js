@@ -94,10 +94,12 @@ export const qrApi = {
   submit: (sessionToken, payload) => qrPublicApi.post('/public/qr/order-requests', payload, { headers: { 'X-QR-Session': sessionToken } }),
   help: (sessionToken, type, note) => qrPublicApi.post('/public/qr/help', { type, note }, { headers: { 'X-QR-Session': sessionToken } }),
   open: tableId => api.post(`/qr/tables/${tableId}/sessions`),
+  close: tableId => api.post(`/qr/tables/${tableId}/sessions/close`),
   activeSessions: () => api.get('/qr/sessions/active'),
     settings: () => api.get('/qr/settings'),
     updateSettings: settings => api.put('/qr/settings', settings),
   requests: () => api.get('/qr/requests'),
+  announcements: () => api.get('/qr/requests/announcements', { skipErrorToast: true }),
     history: params => api.get('/qr/requests/history', { params }),
     confirm: (id, lineIndexes, rejectionReason) => api.post(`/qr/requests/${id}/confirm`, { lineIndexes, rejectionReason }),
   reject: (id, reason) => api.post(`/qr/requests/${id}/reject`, { reason }),
@@ -173,8 +175,13 @@ export const authApi = {
   me: () => api.get('/auth/me'),
 }
 
+const tableNameCollator = new Intl.Collator('vi', { numeric: true })
+
 export const tableApi = {
-  list: (includeInactive = false) => api.get('/tables', { params: { includeInactive } }),
+  list: async (includeInactive = false) => {
+    const tables = await api.get('/tables', { params: { includeInactive } })
+    return [...tables].sort((first, second) => tableNameCollator.compare(first.name, second.name))
+  },
   get: (id) => api.get(`/tables/${id}`),
   zones: () => api.get('/tables/zones'),
   create: (payload) => api.post('/tables', payload),
@@ -228,6 +235,7 @@ export const orderApi = {
   listOpen: () => api.get('/orders'),
   get: (id) => api.get(`/orders/${id}`),
   getByTable: (tableId) => api.get(`/orders/table/${tableId}`),
+  listTakeaway: (tableId) => api.get(`/orders/table/${tableId}/takeaway`),
   create: (tableId) => api.post('/orders', { tableId }),
   submit: (payload) => api.post('/orders/submit', payload),
   addItem: (orderId, payload) => api.post(`/orders/${orderId}/items`, payload),

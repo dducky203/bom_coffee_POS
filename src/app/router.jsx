@@ -4,6 +4,7 @@ import { Layout } from './Layout'
 import { LoginPage } from '../features/auth/LoginPage'
 import { ForbiddenPage } from '../features/auth/ForbiddenPage'
 import { ProtectedRoute } from '../features/auth/ProtectedRoute'
+import { QR_STAFF_ROLES } from '../features/qr/qrStaff'
 const lazyPage = (load, name) => lazy(() => load().then(module => ({ default: module[name] })))
 const TableMapPage = lazyPage(() => import('../features/order/TableMapPage'), 'TableMapPage')
 const OrderPage = lazyPage(() => import('../features/order/OrderPage'), 'OrderPage')
@@ -19,6 +20,7 @@ const StaffPage = lazyPage(() => import('../features/staff/StaffPage'), 'StaffPa
 const TablesAdminPage = lazyPage(() => import('../features/table/TablesAdminPage'), 'TablesAdminPage')
 const QrCustomerPage = lazyPage(() => import('../features/qr/QrCustomerPage'), 'QrCustomerPage')
 const QrInboxPage = lazyPage(() => import('../features/qr/QrInboxPage'), 'QrInboxPage')
+const QrSupportPage = lazyPage(() => import('../features/qr/QrSupportPage'), 'QrSupportPage')
 function OrderEntry() {
   const { qrToken } = useParams()
   return /^\d+$/.test(qrToken) ? <Navigate to={`/dashboard/staff/order/${qrToken}`} replace /> : <QrCustomerPage />
@@ -163,7 +165,11 @@ export const router = createBrowserRouter([
       },
       {
         path: 'qr-inbox',
-        element: <ProtectedRoute allowedRoles={['ADMIN', 'WAITER', 'CASHIER']}><QrInboxPage /></ProtectedRoute>
+        element: <ProtectedRoute allowedRoles={QR_STAFF_ROLES}><QrInboxPage /></ProtectedRoute>
+      },
+      {
+        path: 'qr-support',
+        element: <ProtectedRoute allowedRoles={QR_STAFF_ROLES}><QrSupportPage /></ProtectedRoute>
       },
       {
         path: '*',

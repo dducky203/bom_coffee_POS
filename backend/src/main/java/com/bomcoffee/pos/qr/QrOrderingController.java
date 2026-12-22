@@ -4,6 +4,7 @@ import com.bomcoffee.pos.common.response.ApiResponse;
 import com.bomcoffee.pos.qr.QrOrderingDtos.ConfirmRequest;
 import com.bomcoffee.pos.qr.QrOrderingDtos.Creation;
 import com.bomcoffee.pos.qr.QrOrderingDtos.HelpRequest;
+import com.bomcoffee.pos.qr.QrOrderingDtos.OrderAnnouncement;
 import com.bomcoffee.pos.qr.QrOrderingDtos.RejectRequest;
 import com.bomcoffee.pos.qr.QrOrderingDtos.SessionInfo;
 import com.bomcoffee.pos.qr.QrOrderingDtos.SettingsRequest;
@@ -78,6 +79,11 @@ public class QrOrderingController {
     @GetMapping("/qr/requests")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> pending() throws JsonProcessingException {
         return ResponseEntity.ok(ApiResponse.success(orders.pending()));
+    }
+
+    @GetMapping("/qr/requests/announcements")
+    public ResponseEntity<ApiResponse<List<OrderAnnouncement>>> recentAnnouncements() {
+        return ResponseEntity.ok(ApiResponse.success(orders.recentAnnouncements()));
     }
 
     @GetMapping("/qr/sessions/active")

@@ -20,7 +20,7 @@ export function CountBadges({ counts }) {
   </div>
 }
 
-export function PreparationCard({ group, mode, now, warningMinutes, disabled, onCancel }) {
+export function PreparationCard({ group, mode, now, warningMinutes, disabled, pendingItemIds, onCancel }) {
   const [expanded, setExpanded] = useState(true)
   const detailsId = useId()
   const first = group.items[0]
@@ -68,7 +68,7 @@ export function PreparationCard({ group, mode, now, warningMinutes, disabled, on
               <p className={wait >= warningMinutes ? 'font-semibold text-amber-800 dark:text-amber-300' : ''}>Đã chờ {wait} phút</p>
               {counts.SERVED > 0 && <p>Đã giao {counts.SERVED} món</p>}
             </div>
-            {item.order?.status === 'OPEN' && <button type="button" disabled={disabled}
+            {item.order?.status === 'OPEN' && <button type="button" disabled={disabled || pendingItemIds.has(item.id)}
               className="min-h-11 px-3 rounded-lg text-sm font-semibold text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/50 disabled:opacity-40 touch-manipulation border border-red-200 dark:border-red-900"
               onClick={() => onCancel([item])}>Hủy món</button>}
           </div>

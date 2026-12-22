@@ -1,16 +1,17 @@
-import React, { Suspense, useEffect, useRef, useState } from 'react'
+import React, { Suspense, useEffect, useState } from 'react'
 import { Outlet, Navigate, Link, useLocation } from 'react-router-dom'
-import { useQueryClient } from '@tanstack/react-query'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuthStore } from './store'
 import { getValidToken, qrApi } from '../shared/lib/api'
 import { prefetchCatalog } from '../shared/lib/queries'
 import { useOrderRealtime } from '../shared/lib/useOrderRealtime'
 import { LoadingPage } from '../shared/components/Loading'
+import { qrHelpQuery, QR_INBOX_PATH, QR_STAFF_ROLES, QR_SUPPORT_PATH } from '../features/qr/qrStaff'
+import { useQrNotifications } from '../features/qr/useQrNotifications'
 import { 
   LogOut, LayoutGrid, Coffee, Clock, PieChart, CupSoda, 
   CircleDollarSign, FileText, Users, Sun, Moon, Sparkles, Shield,
-  MoreHorizontal, X, Table2, PanelLeftClose, PanelLeftOpen, QrCode
+  MoreHorizontal, X, Table2, PanelLeftClose, PanelLeftOpen, QrCode, Bell
 } from 'lucide-react'
 
 const ROLE_DISPLAY = {
@@ -20,22 +21,45 @@ const ROLE_DISPLAY = {
   WAITER: 'Phục vụ bàn'
 }
 
+function NavCount({ count, floating = false }) {
+  if (!count) return null
+  return <span aria-hidden="true" className={`${floating ? 'absolute -right-1 -top-1' : 'ml-auto'} inline-flex min-h-4 min-w-4 shrink-0 items-center justify-center rounded px-1 text-[10px] font-bold leading-none bg-red-600 text-white`}>
+    {count > 99 ? '99+' : count}
+  </span>
+}
+
+function navLabel(item) {
+  return item.count ? `${item.label} (${item.count})` : item.label
+}
+
+function navActive(path, pathname) {
+  return pathname === path || (path !== '/dashboard' && pathname.startsWith(`${path}/`))
+}
+
 export function Layout() {
   const user = useAuthStore(state => state.user)
   const logout = useAuthStore(state => state.logout)
   const location = useLocation()
   const queryClient = useQueryClient()
   const realtimeConnected = useOrderRealtime(Boolean(user))
-  const { data: qrRequests = [] } = useQuery({ queryKey: ['qr-requests'], queryFn: qrApi.requests, enabled: Boolean(user && ['ADMIN', 'WAITER', 'CASHIER'].includes(user.role)), refetchInterval: 20000 })
-  const { data: qrSettings } = useQuery({ queryKey: ['qr-settings'], queryFn: qrApi.settings, enabled: Boolean(user && ['ADMIN', 'WAITER', 'CASHIER'].includes(user.role)) })
-  const knownQrRequests = useRef(null)
-  useEffect(() => {
-    const ids = new Set(qrRequests.map(request => request.id))
-    if (knownQrRequests.current && [...ids].some(id => !knownQrRequests.current.has(id)) && qrSettings?.sound_enabled) {
-      new Audio('/sounds/tinhtinh.mp3').play().catch(() => {})
-    }
-    knownQrRequests.current = ids
-  }, [qrRequests, qrSettings?.sound_enabled])
+  const canManageQr = QR_STAFF_ROLES.includes(user?.role)
+  const qrPolling = { enabled: canManageQr, refetchInterval: realtimeConnected ? 20000 : 5000, refetchIntervalInBackground: true }
+  const { data: qrRequests } = useQuery({ queryKey: ['qr-requests'], queryFn: qrApi.requests, ...qrPolling })
+  const { data: qrHelp } = useQuery({ ...qrHelpQuery, ...qrPolling })
+  const { data: qrSettings } = useQuery({ queryKey: ['qr-settings'], queryFn: qrApi.settings, enabled: canManageQr })
+  const qrSoundEnabled = canManageQr && Boolean(qrSettings?.sound_enabled)
+  const announcements = useQuery({
+    queryKey: ['qr-order-announcements'], queryFn: qrApi.announcements, ...qrPolling, enabled: qrSoundEnabled,
+  })
+  const qrNotifications = useQrNotifications(
+    canManageQr ? qrRequests : undefined,
+    canManageQr ? qrHelp : undefined,
+    announcements.isFetching ? undefined : announcements.data,
+    qrSoundEnabled,
+  )
+  const qrPendingTableCount = new Set(qrRequests?.map(request => request.table_id)).size
+  const helpCount = qrHelp?.filter(help => help.status === 'PENDING').length || 0
+  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false)
 
   useEffect(() => {
     if (user) prefetchCatalog(queryClient)
@@ -74,7 +98,8 @@ export function Layout() {
       items: [
         { path: '/dashboard', label: 'Sơ đồ bàn', icon: LayoutGrid, roles: ['ADMIN', 'WAITER', 'CASHIER'] },
         { path: '/dashboard/kds', label: 'Pha chế (KDS)', icon: Coffee, roles: ['ADMIN', 'BARTENDER', 'WAITER', 'CASHIER'] },
-        { path: '/dashboard/qr-inbox', label: `Đơn khách tự gọi${qrRequests.length ? ` (${qrRequests.length})` : ''}`, icon: QrCode, roles: ['ADMIN', 'WAITER', 'CASHIER'] },
+        { path: QR_INBOX_PATH, label: 'Đơn khách tự gọi', count: qrPendingTableCount, icon: QrCode, roles: QR_STAFF_ROLES },
+        { path: QR_SUPPORT_PATH, label: 'Hỗ trợ QR', count: helpCount, icon: Bell, roles: QR_STAFF_ROLES },
         { path: '/dashboard/billiard', label: 'Giờ Bi-a', icon: Clock, roles: ['ADMIN', 'WAITER', 'CASHIER'] },
         { path: '/dashboard/history', label: 'Lịch sử đơn', icon: FileText, roles: ['ADMIN', 'CASHIER'] },
       ]
@@ -98,12 +123,11 @@ export function Layout() {
   })).filter(cat => cat.items.length > 0)
 
   const allVisibleNavs = filteredCategories.flatMap(cat => cat.items)
-  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false)
-
-  const primaryPaths = ['/dashboard', '/dashboard/kds', '/dashboard/history']
+  const primaryPaths = ['/dashboard', '/dashboard/kds', QR_SUPPORT_PATH, '/dashboard/history']
   const primaryNavItems = allVisibleNavs.filter(item => primaryPaths.includes(item.path))
   const secondaryNavItems = allVisibleNavs.filter(item => !primaryPaths.includes(item.path))
   const isSecondaryActive = secondaryNavItems.some(item => location.pathname.startsWith(item.path))
+  const secondaryCount = secondaryNavItems.reduce((sum, item) => sum + (item.count || 0), 0)
 
   return (
     <div className="app-shell flex flex-col md:flex-row h-[100dvh] bg-brand-50/70 dark:bg-brand-900 transition-colors selection:bg-accent selection:text-white">
@@ -194,14 +218,13 @@ export function Layout() {
                 </p>
                 <div className="space-y-1">
                   {cat.items.map(item => {
-                    const isActive = item.path === '/dashboard'
-                      ? location.pathname === '/dashboard'
-                      : location.pathname.startsWith(item.path)
+                    const isActive = navActive(item.path, location.pathname)
                     
                     return (
                       <Link
                         key={item.path}
                         to={item.path}
+                        aria-label={navLabel(item)}
                         aria-current={isActive ? 'page' : undefined}
                         className={`flex items-center min-h-11 px-3.5 py-2 rounded-xl font-medium text-sm transition-colors duration-200 group ${
                           isActive 
@@ -210,7 +233,8 @@ export function Layout() {
                         }`}
                       >
                         <item.icon size={19} className="shrink-0" />
-                        <span className="ml-3 truncate">{item.label}</span>
+                        <span className="ml-3 mr-1.5 truncate">{item.label}</span>
+                        <NavCount count={item.count} />
                       </Link>
                     )
                   })}
@@ -222,23 +246,22 @@ export function Layout() {
           {/* Tablet (md) Portrait Icon-Only View */}
           <div className={`hidden md:flex ${sidebarExpanded ? 'lg:hidden' : 'lg:flex'} flex-col gap-2 w-full items-center`}>
             {allVisibleNavs.map(item => {
-              const isActive = item.path === '/'
-                ? location.pathname === '/'
-                : location.pathname.startsWith(item.path)
+              const isActive = navActive(item.path, location.pathname)
               return (
                 <Link
                   key={item.path}
                   to={item.path}
-                  title={item.label}
-                  aria-label={item.label}
+                  title={navLabel(item)}
+                  aria-label={navLabel(item)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`pos-touch rounded-xl transition-colors duration-200 flex items-center justify-center ${
+                  className={`relative pos-touch rounded-xl transition-colors duration-200 flex items-center justify-center ${
                     isActive 
                       ? 'bg-brand-600 text-white'
                       : 'text-brand-600 dark:text-brand-400 hover:bg-brand-100 dark:hover:bg-brand-800'
                   }`}
                 >
                   <item.icon size={22} />
+                  <NavCount count={item.count} floating />
                 </Link>
               )
             })}
@@ -247,24 +270,25 @@ export function Layout() {
           {/* Mobile Bottom Row Nav Links */}
           <div className="flex md:hidden flex-row gap-1 w-full justify-around items-center h-full px-1">
             {primaryNavItems.map(item => {
-              const isActive = item.path === '/'
-                ? location.pathname === '/'
-                : location.pathname.startsWith(item.path)
+              const isActive = navActive(item.path, location.pathname)
               return (
                 <Link
                   key={item.path}
                   to={item.path}
+                  aria-label={navLabel(item)}
+                  aria-current={isActive ? 'page' : undefined}
                   onClick={() => setIsMoreMenuOpen(false)}
-                  className={`flex flex-col items-center justify-center p-1 rounded-xl transition-all flex-1 ${
+                  className={`flex min-w-0 flex-1 flex-col items-center justify-center rounded-xl p-1 transition-all ${
                     isActive 
                       ? 'text-brand-600 dark:text-brand-300 font-bold scale-105' 
                       : 'text-brand-400 hover:text-brand-700 dark:hover:text-brand-200'
                   }`}
                 >
-                  <div className={`p-1.5 rounded-xl ${isActive ? 'bg-brand-100 dark:bg-brand-800 shadow-sm' : ''}`}>
+                  <div className={`relative p-1.5 rounded-xl ${isActive ? 'bg-brand-100 dark:bg-brand-800 shadow-sm' : ''}`}>
                     <item.icon size={20} />
+                    <NavCount count={item.count} floating />
                   </div>
-                  <span className="text-[10px] mt-0.5 truncate max-w-[70px] text-center">{item.label}</span>
+                  <span className="mt-0.5 max-w-full truncate text-center text-[10px]">{item.label}</span>
                 </Link>
               )
             })}
@@ -273,6 +297,7 @@ export function Layout() {
             {secondaryNavItems.length > 0 && (
               <button
                 type="button"
+                aria-label={secondaryCount ? `Khác (${secondaryCount})` : 'Khác'}
                 onClick={() => setIsMoreMenuOpen(v => !v)}
                 className={`flex flex-col items-center justify-center p-1 rounded-xl transition-all flex-1 ${
                   isSecondaryActive || isMoreMenuOpen
@@ -280,8 +305,9 @@ export function Layout() {
                     : 'text-brand-400 hover:text-brand-700 dark:hover:text-brand-200'
                 }`}
               >
-                <div className={`p-1.5 rounded-xl ${isSecondaryActive || isMoreMenuOpen ? 'bg-brand-100 dark:bg-brand-800 shadow-sm' : ''}`}>
+                <div className={`relative p-1.5 rounded-xl ${isSecondaryActive || isMoreMenuOpen ? 'bg-brand-100 dark:bg-brand-800 shadow-sm' : ''}`}>
                   <MoreHorizontal size={20} />
+                  <NavCount count={secondaryCount} floating />
                 </div>
                 <span className="text-[10px] mt-0.5 truncate max-w-[70px] text-center">Khác</span>
               </button>
@@ -323,7 +349,7 @@ export function Layout() {
       <main className="flex-1 min-w-0 min-h-0 overflow-hidden flex flex-col relative">
         <div className={`flex-1 ${location.pathname.startsWith('/dashboard/kds') ? 'p-2 sm:p-3 md:p-4 overflow-hidden flex flex-col min-h-0' : location.pathname.startsWith('/dashboard/staff/order/') ? 'p-3 sm:p-4 overflow-hidden flex flex-col min-h-0' : 'p-3 sm:p-4 lg:p-6 overflow-y-auto custom-scrollbar'}`}>
           <Suspense fallback={<LoadingPage text="Đang mở màn hình..." />}>
-            <Outlet context={{ realtimeConnected }} />
+            <Outlet context={{ realtimeConnected, qrNotifications }} />
           </Suspense>
         </div>
       </main>
@@ -365,6 +391,7 @@ export function Layout() {
                   <Link
                     key={item.path}
                     to={item.path}
+                    aria-label={navLabel(item)}
                     onClick={() => setIsMoreMenuOpen(false)}
                     className={`flex items-center gap-3 p-3.5 rounded-2xl border transition-all ${
                       isActive
@@ -372,8 +399,9 @@ export function Layout() {
                         : 'bg-brand-50/70 dark:bg-brand-800/60 border-brand-200/70 dark:border-brand-700/80 text-brand-800 dark:text-brand-100 hover:bg-brand-100'
                     }`}
                   >
-                    <div className={`p-2 rounded-xl shrink-0 ${isActive ? 'bg-white/20 text-white' : 'bg-white dark:bg-brand-700 text-brand-600 dark:text-brand-300 shadow-sm'}`}>
+                    <div className={`relative p-2 rounded-xl shrink-0 ${isActive ? 'bg-white/20 text-white' : 'bg-white dark:bg-brand-700 text-brand-600 dark:text-brand-300 shadow-sm'}`}>
                       <item.icon size={20} />
+                      <NavCount count={item.count} floating />
                     </div>
                     <span className="font-bold text-xs leading-tight line-clamp-2">{item.label}</span>
                   </Link>

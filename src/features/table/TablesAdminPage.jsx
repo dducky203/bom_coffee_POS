@@ -12,6 +12,7 @@ import { ConfirmModal } from '../../shared/components/ConfirmModal'
 import { Badge } from '../../shared/components/Badge'
 import { Toggle } from '../../shared/components/Toggle'
 import { Select } from '../../shared/components/Select'
+import { isTakeawayTable } from '../order/takeaway'
 
 const inputClass = 'w-full h-11 px-4 rounded-xl border border-brand-200 dark:border-brand-700 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none bg-white dark:bg-brand-800 text-brand-900 dark:text-brand-50 text-sm transition-all'
 
@@ -136,7 +137,7 @@ export function TablesAdminPage() {
     const popup = window.open('', '_blank', 'width=900,height=700')
     if (!popup) return
     popup.document.write('<html><head><title>QR các bàn</title><style>body{font:16px Arial;color:#563d2e}section{display:inline-block;width:45%;text-align:center;padding:20px;box-sizing:border-box;page-break-inside:avoid}svg{width:220px;height:220px}h2{margin:8px}img{width:64px}</style></head><body></body></html>')
-    for (const table of tables.filter(t => t.type === 'DRINK' && t.active !== false && t.qrEnabled !== false && t.qrToken)) { const section = popup.document.createElement('section'); const logo = popup.document.createElement('img'); logo.src = `${window.location.origin}/images/logo.png`; logo.alt = 'Bom Coffee'; section.appendChild(logo); const brand = popup.document.createElement('h2'); brand.textContent = 'Bom Coffee'; section.appendChild(brand); const heading = popup.document.createElement('h2'); heading.textContent = table.name; section.appendChild(heading); const graphic = popup.document.createElement('div'); graphic.innerHTML = svgFor(table); section.appendChild(graphic); const note = popup.document.createElement('p'); note.textContent = 'Quét mã QR để gọi món · Không cần tải ứng dụng'; section.appendChild(note); popup.document.body.appendChild(section) }
+    for (const table of tables.filter(t => t.type === 'DRINK' && !isTakeawayTable(t) && t.active !== false && t.qrEnabled !== false && t.qrToken)) { const section = popup.document.createElement('section'); const logo = popup.document.createElement('img'); logo.src = `${window.location.origin}/images/logo.png`; logo.alt = 'Bom Coffee'; section.appendChild(logo); const brand = popup.document.createElement('h2'); brand.textContent = 'Bom Coffee'; section.appendChild(brand); const heading = popup.document.createElement('h2'); heading.textContent = table.name; section.appendChild(heading); const graphic = popup.document.createElement('div'); graphic.innerHTML = svgFor(table); section.appendChild(graphic); const note = popup.document.createElement('p'); note.textContent = 'Quét mã QR để gọi món · Không cần tải ứng dụng'; section.appendChild(note); popup.document.body.appendChild(section) }
     popup.document.close(); popup.focus(); popup.print()
   }
   const printQr = table => {
@@ -265,7 +266,7 @@ export function TablesAdminPage() {
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    {table.type === 'DRINK' && <Button variant="outline" className="min-h-10 gap-2" onClick={() => setQrTable(table)}><QrCode size={16} />{table.qrEnabled === false ? 'Đang tắt' : 'Mã QR'}</Button>}
+                    {table.type === 'DRINK' && !isTakeawayTable(table) && <Button variant="outline" className="min-h-10 gap-2" onClick={() => setQrTable(table)}><QrCode size={16} />{table.qrEnabled === false ? 'Đang tắt' : 'Mã QR'}</Button>}
                   </td>
                   <td className="px-4 py-3">
                     <span className="inline-flex items-center gap-1.5 text-brand-700">

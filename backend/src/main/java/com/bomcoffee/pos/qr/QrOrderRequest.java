@@ -3,6 +3,7 @@ package com.bomcoffee.pos.qr;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.ColumnDefault;
 import java.time.LocalDateTime;
 import java.math.BigDecimal;
 
@@ -34,4 +35,7 @@ public class QrOrderRequest {
     private LocalDateTime reviewedAt;
     @Column(name = "reviewed_by")
     private Long reviewedBy;
+    @Column(name = "announce_new_order", nullable = false)
+    @ColumnDefault("false")
+    private boolean announceNewOrder;
 }

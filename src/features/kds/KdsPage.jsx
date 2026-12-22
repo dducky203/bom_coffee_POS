@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Coffee, History, Maximize2, RefreshCw, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
@@ -12,6 +12,7 @@ import { PreparationCard } from './PreparationCard'
 import { groupPreparation, pendingAnnouncementGroups, quantities, recipeKey, tableNameOf, workingItems } from './preparation'
 
 const REMINDER_INTERVAL_MS = 3 * 60 * 1000
+const preparationKey = ['kds-preparation']
 
 export function KdsPage() {
   const queryClient = useQueryClient()
@@ -30,7 +31,6 @@ export function KdsPage() {
   const [cancel, setCancel] = useState(null)
   const previous = useRef(null)
   const nextReminderAt = useRef(Date.now() + REMINDER_INTERVAL_MS)
-  const actionLock = useRef(false)
   const { data: queue = [], isLoading, isFetching, error, refetch, dataUpdatedAt } = useQuery({
     queryKey: ['kds-queue'], queryFn: () => kdsApi.queue(), select: workingItems,
     refetchInterval: realtimeConnected ? 20000 : 5000,
@@ -102,27 +102,26 @@ export function KdsPage() {
   }, [now, queue, sound, online, error])
 
   const mutation = useMutation({
+    mutationKey: preparationKey,
+    // Cancelling separate lines can update the same order total.
+    scope: { id: 'kds-preparation' },
     mutationFn: ({ action, items }) => kdsApi.prepare(action, items),
     retry: false,
-    onSuccess: () => { setCancel(null) },
-    onSettled: async () => {
-      try {
-        await Promise.all(['kds-queue', 'kds-history', 'order-by-table', 'tables'].map(key => queryClient.invalidateQueries({ queryKey: [key] })))
-      } finally { actionLock.current = false }
-    },
+    onSettled: () => Promise.all(['kds-queue', 'kds-history', 'order-by-table', 'tables']
+      .map(key => queryClient.invalidateQueries({ queryKey: [key] }))),
   })
-  const submit = (action, items) => {
-    if (actionLock.current || !online || error) return
-    actionLock.current = true
-    mutation.mutate({ action, items })
-  }
+  const pendingAllocations = useMutationState({
+    filters: { mutationKey: preparationKey, status: 'pending' },
+    select: entry => entry.state.variables.items,
+  })
+  const pendingItemIds = new Set(pendingAllocations.flat().map(item => item.itemId))
   const groups = useMemo(() => groupPreparation(queue, { mode, search }), [queue, mode, search])
   const total = useMemo(() => queue.reduce((result, item) => {
     const counts = quantities(item)
     return result + counts.PENDING + counts.IN_PROGRESS
   }, 0), [queue])
   const stale = items => items?.some(i => queue.find(q => q.id === i.id)?.version !== i.version)
-  const disabled = mutation.isPending || !online || Boolean(error)
+  const disabled = !online || Boolean(error)
   const toggleSound = () => {
     audioService.unlock()
     audioService.setSoundEnabled(!sound)
@@ -176,17 +175,24 @@ export function KdsPage() {
       {isLoading ? <div role="status" aria-label="Đang tải hàng đợi pha chế" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17.5rem),1fr))] gap-5">{Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="h-64" />)}</div> : groups.length === 0 ? <p className="p-8 text-center text-brand-500">{queue.length ? 'Không có món phù hợp.' : 'Chưa có món cần pha chế. Món mới sẽ hiện sau khi nhân viên gửi order.'}</p> : <>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17.5rem),1fr))] gap-5 sm:gap-6 items-start">
           {groups.slice(0, limit).map(group => <PreparationCard key={`${mode}-${group.key}`} group={group} mode={mode} now={now} warningMinutes={warningMinutes}
-            disabled={disabled} onCancel={setCancel} />)}
+            disabled={disabled} pendingItemIds={pendingItemIds} onCancel={setCancel} />)}
         </div>
         {groups.length > limit && <Button className="w-full mt-4" variant="outline" onClick={() => setLimit(n => n + 24)}>Xem thêm ({groups.length - limit} nhóm)</Button>}
       </>}
     </section>
-    <ConfirmModal mobileSheet isOpen={Boolean(cancel)} title="Hủy món" isDestructive isLoading={mutation.isPending}
-      onClose={() => !mutation.isPending && setCancel(null)} confirmText="Xác nhận hủy"
+    <ConfirmModal mobileSheet isOpen={Boolean(cancel)} title="Hủy món" isDestructive
+      onClose={() => setCancel(null)} confirmText="Xác nhận hủy"
       message={cancel ? `${cancel.some(i => i.startedQuantity > 0 || i.status !== 'PENDING') ? 'CẢNH BÁO: Có món đang pha, đã xong hoặc đã phục vụ. Kiểm tra với phục vụ trước khi hủy.\n\n' : ''}Hủy toàn bộ các dòng sau và trừ khỏi hóa đơn:\n${cancel.map(i => `${tableNameOf(i)} · Đơn #${i.order?.id}: ${i.quantity} ${i.product.name}`).join('\n')}` : ''}
       onConfirm={() => {
+        if (!cancel || disabled) return
+        const ids = new Set(cancel.map(item => item.id))
+        if (queryClient.isMutating({
+          mutationKey: preparationKey,
+          predicate: entry => entry.state.variables.items.some(item => ids.has(item.itemId)),
+        })) return
         if (stale(cancel)) { toast.error('Món đã thay đổi, hãy kiểm tra và chọn lại.'); setCancel(null); return }
-        submit('CANCEL', cancel.map(i => ({ itemId: i.id, quantity: i.quantity, expectedVersion: i.version })))
+        mutation.mutate({ action: 'CANCEL', items: cancel.map(i => ({ itemId: i.id, quantity: i.quantity, expectedVersion: i.version })) })
+        setCancel(null)
       }} />
   </div>
 }

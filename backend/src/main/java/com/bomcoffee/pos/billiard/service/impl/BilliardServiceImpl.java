@@ -15,6 +15,7 @@ import com.bomcoffee.pos.notification.NotificationService;
 import com.bomcoffee.pos.notification.dto.TableStatusNotificationDTO;
 import com.bomcoffee.pos.order.entity.Order;
 import com.bomcoffee.pos.order.repository.OrderRepository;
+import com.bomcoffee.pos.qr.QrSessionLifecycleService;
 import com.bomcoffee.pos.table.entity.RestaurantTable;
 import com.bomcoffee.pos.table.repository.TableRepository;
 import com.bomcoffee.pos.user.entity.User;
@@ -44,9 +45,11 @@ public class BilliardServiceImpl implements BilliardService {
     private final TableRepository tableRepository;
     private final OrderRepository orderRepository;
     private final NotificationService notificationService;
+    private final QrSessionLifecycleService qrSessions;
 
     @Override
     public BilliardSession startSession(Long tableId, User currentUser) {
+        if (!qrSessions.lockTable(tableId)) throw new ResourceNotFoundException("Table", tableId);
         if (findPlaying(tableId).isPresent()) {
             throw new BusinessException("Bàn này đang có phiên chơi", "SESSION_ALREADY_ACTIVE");
         }
@@ -56,6 +59,7 @@ public class BilliardServiceImpl implements BilliardService {
 
         Order order = orderRepository.findByTableIdAndStatus(tableId, OrderStatus.OPEN)
                 .orElseGet(() -> createOpenOrder(table, currentUser));
+        qrSessions.attachWaitingVisit(tableId, order.getId());
 
         int sessionNo = sessionRepository.findByOrderIdOrderBySessionNoAsc(order.getId()).size() + 1;
 

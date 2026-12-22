@@ -1,4 +1,4 @@
-import { create } from 'zustand'
+import { create, createStore } from 'zustand'
 import { authApi, clearAuthStorage, setToken } from '../shared/lib/api'
 import { extraPriceOf, optionsKey, selectedToppings } from '../shared/lib/drinkOptions'
 
@@ -33,7 +33,7 @@ export const useAuthStore = create((set) => ({
   },
 }))
 
-export const useCartStore = create((set) => ({
+export const createOrderCartStore = () => createStore((set) => ({
   items: [],
   addItem: (product, quantity = 1, options = { ice: 100, sugar: 100, toppingIds: [], extraNote: '' }, allToppings = []) => set((state) => {
     const toppings = selectedToppings(allToppings, options.toppingIds || [])

@@ -68,7 +68,7 @@ test('management screens open without console errors or page-wide horizontal scr
     ['/tables', 'Quản lý bàn'],
     ['/staff', 'Quản lý nhân viên'],
     ['/history', 'Lịch sử đơn hàng'],
-    ['/dashboard', 'Báo cáo Doanh thu & Thống kê'],
+    ['/dashboard/reports', 'Báo cáo Doanh thu & Thống kê'],
   ]
   for (const width of [390, 1366]) {
     await page.setViewportSize({ width, height: 768 })
@@ -79,6 +79,84 @@ test('management screens open without console errors or page-wide horizontal scr
     }
   }
   expect(state.errors).toEqual([])
+})
+
+test('takeaway requires a name and keeps several customer orders open separately', async ({ page }) => {
+  const openOrders = []
+  const submitted = []
+  const table = { id: 1, name: 'Mang về', type: 'DRINK', status: 'EMPTY' }
+  await page.addInitScript(() => {
+    localStorage.setItem('bom_user', JSON.stringify({ id: 1, username: 'fixture', role: 'WAITER' }))
+    localStorage.setItem('bom_token', `fixture.${btoa(JSON.stringify({ exp: 4102444800 }))}.fixture`)
+  })
+  await page.routeWebSocket('**/ws/websocket', () => {})
+  await page.route('**/api/v1/**', async route => {
+    const path = new URL(route.request().url()).pathname
+    let data = []
+    if (path === '/api/v1/tables') data = [table]
+    if (path === '/api/v1/categories') data = [product.category]
+    if (path === '/api/v1/products') data = [product]
+    if (path.endsWith('/table/1/takeaway')) data = openOrders.filter(order => order.status === 'OPEN' || order.items.some(item => item.status === 'IN_PROGRESS'))
+    if (/\/orders\/\d+$/.test(path)) data = openOrders.find(order => order.id === Number(path.split('/').at(-1)))
+    if (path.endsWith('/orders/submit')) {
+      const payload = route.request().postDataJSON()
+      submitted.push(payload)
+      const existing = openOrders.find(order => order.id === payload.orderId)
+      const order = existing || { id: 100 + openOrders.length, table, status: payload.payNow ? 'COMPLETED' : 'OPEN', customerName: payload.customerName, items: [], finalAmount: 0 }
+      order.items.push({ id: submitted.length, product, quantity: 1, unitPrice: 30000, status: 'IN_PROGRESS' })
+      order.finalAmount += 30000
+      if (!existing) openOrders.push(order)
+      data = order
+    }
+    if (path.endsWith('/kds/preparation')) {
+      const { items } = route.request().postDataJSON()
+      for (const { itemId } of items) {
+        const line = openOrders.flatMap(order => order.items).find(item => item.id === itemId)
+        line.status = 'SERVED'
+      }
+    }
+    await route.fulfill({ json: { success: true, data } })
+  })
+
+  await page.goto('/dashboard')
+  await page.getByRole('button', { name: /Order mang về/ }).click()
+  await expect(page.getByRole('heading', { name: 'Đơn mang về', exact: true })).toBeVisible()
+  const addDrink = async () => {
+    await page.getByTitle(product.name, { exact: true }).click()
+    await page.getByRole('button', { name: 'Thêm vào giỏ', exact: true }).click()
+  }
+  for (const name of ['Lan', 'Minh']) {
+    await page.getByRole('link', { name: 'Tạo đơn mang về' }).click()
+    await addDrink()
+    const send = page.getByRole('button', { name: 'Gửi order — trả sau (1 món)', exact: true })
+    await expect(send).toBeDisabled()
+    await page.getByLabel('Tên khách hàng (bắt buộc)').fill(` ${name} `)
+    await send.click()
+    await expect(page.getByRole('link', { name: new RegExp(`${name} Đơn #`) })).toBeVisible()
+  }
+  expect(submitted.map(payload => [payload.customerName, payload.orderId])).toEqual([['Lan', undefined], ['Minh', undefined]])
+  await page.getByRole('link', { name: /Lan Đơn #100/ }).click()
+  await expect(page.getByLabel('Tên khách hàng (bắt buộc)')).toHaveValue('Lan')
+  await addDrink()
+  await page.getByRole('button', { name: 'Gửi order — trả sau (1 món)', exact: true }).click()
+  await expect.poll(() => submitted.at(-1)?.orderId).toBe(100)
+  expect(openOrders.map(order => [order.customerName, order.items.length])).toEqual([['Lan', 2], ['Minh', 1]])
+  await page.getByTitle('Quay lại danh sách đơn mang về').click()
+  await expect(page.getByRole('link', { name: /Minh Đơn #101/ })).toBeVisible()
+  await page.getByRole('link', { name: 'Tạo đơn mang về' }).click()
+  await addDrink()
+  await page.getByLabel('Tên khách hàng (bắt buộc)').fill('Khánh')
+  await page.getByRole('button', { name: 'Trả trước', exact: true }).click()
+  await page.getByRole('button', { name: 'Gửi & thanh toán (1 món)', exact: true }).click()
+  await page.getByRole('link', { name: /Khánh Đơn #102/ }).click()
+  await expect(page.getByText('Đơn #102 · Đã thanh toán', { exact: true })).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 820 })
+  await page.getByRole('button', { name: 'Đã giao 1', exact: true }).click()
+  await expect(page.getByText('Đã giao toàn bộ món.', { exact: true })).toBeVisible()
+  await page.getByRole('main').getByRole('link', { name: 'Đơn mang về', exact: true }).click()
+  await expect(page.getByRole('link', { name: /Khánh Đơn #102/ })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Minh Đơn #101/ })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy()
 })
 
 for (const width of [320, 390, 820, 1440]) {
