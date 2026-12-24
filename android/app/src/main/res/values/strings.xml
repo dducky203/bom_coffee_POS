@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Bom Coffee</string>
+    <string name="title_activity_main">Bom Coffee</string>
+    <string name="package_name">com.bomcoffee.pos</string>
+    <string name="custom_url_scheme">com.bomcoffee.pos</string>
+</resources>

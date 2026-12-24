@@ -112,6 +112,18 @@ npm run dev
 ```
 Frontend sẽ khởi chạy tại: `http://localhost:5173`.
 
+### 3. Build APK Android để cài thử
+
+Cài Node.js 22 trở lên, JDK 21 và Android SDK 36. Chạy các lệnh sau trong PowerShell ở thư mục gốc.
+
+```powershell
+npm ci
+npm run android:sync
+.\android\gradlew.bat -p android assembleDebug
+```
+
+APK nằm ở `android/app/build/outputs/apk/debug/app-debug.apk`. Bản Android dùng cấu hình máy chủ trong `.env.android` và tên miền đã được backend cho phép trong `capacitor.config.json`. Khách quét QR vẫn vào trang web công khai.
+
 ---
 
 ## 📁 Cấu Trúc Dự Án

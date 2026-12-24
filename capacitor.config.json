@@ -1,0 +1,9 @@
+{
+  "appId": "com.bomcoffee.pos",
+  "appName": "Bom Coffee",
+  "webDir": "dist-android",
+  "server": {
+    "hostname": "bom-coffee-pos.vercel.app",
+    "androidScheme": "https"
+  }
+}

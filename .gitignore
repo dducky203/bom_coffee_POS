@@ -10,6 +10,7 @@ lerna-debug.log*
 # Frontend (Vite / Node)
 node_modules
 dist
+dist-android
 dist-ssr
 *.local
 coverage
@@ -32,6 +33,14 @@ replay_pid*
 .env
 .env.*
 !.env.example
+!.env.android
+
+# Android
+*.apk
+*.aab
+*.jks
+*.keystore
+!android/gradle/wrapper/gradle-wrapper.jar
 
 # Editor / IDE
 .vscode/*
