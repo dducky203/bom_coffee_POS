@@ -1,9 +1,10 @@
 import * as React from "react"
 import { useEffect, useId } from "react"
+import { createPortal } from "react-dom"
 import { cn } from "../lib/utils"
-import { X } from "lucide-react"
+import { CloseButton } from "./CloseButton"
 
-export function Modal({ isOpen, onClose, title, children, className, subtitle, footer, mobileSheet = false }) {
+export function Modal({ isOpen, onClose, title, children, className, subtitle, footer }) {
   const titleId = useId()
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -23,19 +24,18 @@ export function Modal({ isOpen, onClose, title, children, className, subtitle, f
 
   if (!isOpen) return null
 
-  return (
-    <div className={cn("fixed inset-0 z-[100] flex justify-center overflow-y-auto", mobileSheet ? "items-end sm:items-center p-0 sm:p-6" : "items-center p-4 sm:p-6")}>
+  return createPortal(
+    <div className="print-hidden fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6">
       {/* Backdrop with animation & blur */}
       <div 
-        className="fixed inset-0 bg-black/60 backdrop-blur-md transition-opacity animate-backdrop"
+        className="absolute inset-0 bg-black/60 backdrop-blur-md transition-opacity animate-backdrop"
         onClick={onClose}
         aria-hidden="true"
       />
       
       {/* Modal Content Card */}
       <div role="dialog" aria-modal="true" aria-labelledby={titleId} className={cn(
-        "relative z-50 w-full min-w-0 max-w-lg flex flex-col bg-white/95 dark:bg-brand-900/95 border border-brand-200/60 dark:border-brand-700/60 shadow-2xl shadow-brand-950/20 backdrop-blur-xl animate-modal-pop overflow-hidden",
-        mobileSheet ? "rounded-t-2xl sm:rounded-2xl max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-3rem)]" : "rounded-2xl max-h-[90dvh]",
+        "relative z-50 flex max-h-full w-full min-w-0 max-w-lg flex-col overflow-hidden rounded-2xl border border-brand-200/60 bg-white/95 shadow-2xl shadow-brand-950/20 backdrop-blur-xl animate-modal-pop dark:border-brand-700/60 dark:bg-brand-900/95",
         className
       )}>
         {/* Header */}
@@ -48,14 +48,7 @@ export function Modal({ isOpen, onClose, title, children, className, subtitle, f
               <p className="text-xs text-brand-500 dark:text-brand-400 mt-0.5">{subtitle}</p>
             )}
           </div>
-          <button
-            onClick={onClose}
-            type="button"
-            className="rounded-full h-11 w-11 shrink-0 flex items-center justify-center touch-manipulation text-brand-400 hover:text-brand-800 dark:hover:text-brand-100 hover:bg-brand-200/50 dark:hover:bg-brand-800 transition-all duration-200 hover:rotate-90 active:scale-95"
-            aria-label="Close modal"
-          >
-            <X size={18} />
-          </button>
+          <CloseButton onClick={onClose} />
         </div>
 
         {/* Scrollable Body */}
@@ -70,7 +63,8 @@ export function Modal({ isOpen, onClose, title, children, className, subtitle, f
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }
 

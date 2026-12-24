@@ -3,8 +3,6 @@ package com.bomcoffee.pos.qr;
 import com.bomcoffee.pos.common.exception.BusinessException;
 import com.bomcoffee.pos.notification.NotificationService;
 import com.bomcoffee.pos.order.controller.OrderController.AddItemRequest;
-import com.bomcoffee.pos.order.entity.OrderItem;
-import com.bomcoffee.pos.order.repository.OrderItemRepository;
 import com.bomcoffee.pos.order.service.OrderService;
 import com.bomcoffee.pos.product.repository.ProductRepository;
 import com.bomcoffee.pos.product.repository.ToppingRepository;
@@ -34,6 +32,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static com.bomcoffee.pos.qr.QrSettingsService.enabled;
 import static com.bomcoffee.pos.qr.QrSettingsService.number;
@@ -49,7 +48,6 @@ public class QrOrderingService {
     private final OrderService orders;
     private final ProductRepository products;
     private final ToppingRepository toppings;
-    private final OrderItemRepository orderItems;
     private final ObjectMapper json;
     private final NotificationService notifications;
 
@@ -62,18 +60,14 @@ public class QrOrderingService {
     private void normalizeRequestJson(List<Map<String, Object>> requests) throws JsonProcessingException {
         if (requests.isEmpty()) return;
         var ids = requests.stream().map(request -> ((Number) request.get("id")).longValue()).toList();
-        Map<Long, List<BigDecimal>> prices = new HashMap<>();
-        for (QrOrderRequestItem item : requestItems.findByRequestIdInOrderByRequestIdAscLineIndexAsc(ids)) {
-            Long requestId = item.getRequestId();
-            int index = item.getLineIndex();
-            var lines = prices.computeIfAbsent(requestId, ignored -> new ArrayList<>());
-            while (lines.size() <= index) lines.add(null);
-            lines.set(index, item.getUnitPrice());
-        }
+        var snapshots = requestItems.findByRequestIdInOrderByRequestIdAscLineIndexAsc(ids).stream()
+                .collect(Collectors.groupingBy(QrOrderRequestItem::getRequestId));
         for (var request : requests) {
             request.put("items_json", jsonText(request.get("items_json")));
             if (request.containsKey("accepted_indexes")) request.put("accepted_indexes", jsonText(request.get("accepted_indexes")));
-            request.put("unit_prices", prices.getOrDefault(((Number) request.get("id")).longValue(), List.of()));
+            var lines = snapshots.getOrDefault(((Number) request.get("id")).longValue(), List.of());
+            request.put("unit_prices", QrOrderRequestItem.valuesByLine(lines, QrOrderRequestItem::getUnitPrice));
+            request.put("option_labels", QrOrderRequestItem.valuesByLine(lines, QrOrderRequestItem::getOptionLabel));
         }
     }
 
@@ -89,29 +83,29 @@ public class QrOrderingService {
         if (body.items().size() > number(config, "max_lines")) throw new BusinessException("Vượt quá số dòng món cho phép", "QR_TOO_MANY_ITEMS");
         BigDecimal estimatedTotal = BigDecimal.ZERO;
         List<BigDecimal> unitPrices = new ArrayList<>();
+        List<String> optionLabels = new ArrayList<>();
         for (AddItemRequest line : body.items()) {
             if (line.getProductId() == null || line.getQuantity() == null || line.getQuantity() < 1 || line.getQuantity() > number(config, "max_quantity") || line.getNote() != null && line.getNote().length() > 300)
                 throw new BusinessException("Món hoặc số lượng không hợp lệ", "QR_INVALID_ITEM");
-            var product = products.findById(line.getProductId()).orElseThrow(() -> new BusinessException("Món không tồn tại", "QR_INVALID_PRODUCT"));
+            var product = products.findForQrSubmission(line.getProductId()).orElseThrow(() -> new BusinessException("Món không tồn tại", "QR_INVALID_PRODUCT"));
             if (!product.isActive() || product.isSoldOut()) throw new BusinessException("Món hiện đã hết hoặc ngừng bán", "QR_PRODUCT_UNAVAILABLE");
+            optionLabels.add(product.resolveOptionLabel(line.getOptionId()));
             if (line.getSize() != null && !line.getSize().isBlank() && (!product.isHasDrinkOptions() || !Set.of("S", "M", "L").contains(line.getSize())))
                 throw new BusinessException("Size không hợp lệ cho món này", "QR_INVALID_OPTION");
             if (line.getTemperature() != null && !product.isHasDrinkOptions())
                 throw new BusinessException("Món này không có tùy chọn nóng/lạnh", "QR_INVALID_OPTION");
             if (line.getIcePercent() != null && (line.getIcePercent() < 0 || line.getIcePercent() > 100) || line.getSugarPercent() != null && (line.getSugarPercent() < 0 || line.getSugarPercent() > 100))
                 throw new BusinessException("Lượng đá hoặc đường không hợp lệ", "QR_INVALID_OPTION");
-            if (line.getToppingIds() != null) {
-                if (!line.getToppingIds().isEmpty() && !product.isHasDrinkOptions())
+            BigDecimal unit = product.getBasePrice();
+            if (line.getToppingIds() != null && !line.getToppingIds().isEmpty()) {
+                if (!product.isHasDrinkOptions())
                     throw new BusinessException("Món này không có topping", "QR_INVALID_OPTION");
                 if (line.getToppingIds().size() > 10) throw new BusinessException("Quá nhiều topping", "QR_INVALID_OPTION");
-                for (Long toppingId : line.getToppingIds()) {
-                    if (toppingId == null || toppings.findById(toppingId).filter(com.bomcoffee.pos.product.entity.Topping::isActive).isEmpty())
-                        throw new BusinessException("Topping không còn phục vụ", "QR_INVALID_OPTION");
-                }
+                var ids = new HashSet<>(line.getToppingIds());
+                var available = toppings.findActiveForOrder(ids);
+                if (available.size() != ids.size()) throw new BusinessException("Topping không còn phục vụ", "QR_INVALID_OPTION");
+                for (var topping : available) unit = unit.add(topping.getExtraPrice());
             }
-            BigDecimal unit = product.getBasePrice();
-            if (line.getToppingIds() != null) for (Long toppingId : new HashSet<>(line.getToppingIds()))
-                unit = unit.add(toppings.findById(toppingId).orElseThrow().getExtraPrice());
             unitPrices.add(unit);
             estimatedTotal = estimatedTotal.add(unit.multiply(BigDecimal.valueOf(line.getQuantity())));
         }
@@ -136,7 +130,7 @@ public class QrOrderingService {
         long requestId = ((Number) created.get("id")).longValue();
         for (int index = 0; index < body.items().size(); index++) {
             AddItemRequest line = body.items().get(index);
-            requests.insertSnapshot(requestId, index, line.getProductId(), line.getQuantity(), unitPrices.get(index));
+            requests.insertSnapshot(requestId, index, line.getProductId(), line.getQuantity(), unitPrices.get(index), optionLabels.get(index));
         }
         visits.ensureOrder(session);
         if (enabled(config, "auto_confirm")) {
@@ -150,7 +144,7 @@ public class QrOrderingService {
 
     private Creation<Map<String, Object>> checkReplay(Map<String, Object> previous, String itemsJson)
             throws JsonProcessingException {
-        if (!itemsJson.equals(jsonText(previous.get("items_json")))) {
+        if (!json.readTree(itemsJson).equals(json.readTree(jsonText(previous.get("items_json"))))) {
             throw new BusinessException("Mã gửi lại đã dùng cho giỏ hàng khác", "QR_IDEMPOTENCY_CONFLICT");
         }
         return new Creation<>(Map.of("id", previous.get("id"), "status", previous.get("status")), false);
@@ -192,13 +186,13 @@ public class QrOrderingService {
         String partialReason = request == null || request.rejectionReason() == null ? "" : request.rejectionReason().trim();
         if (indexes.size() < lines.size() && (partialReason.isEmpty() || partialReason.length() > 500))
             throw new BusinessException("Vui lòng nhập lý do cho món không nhận", "QR_REJECTION_REASON_REQUIRED");
-        Map<Integer, BigDecimal> quotedPrices = new HashMap<>();
+        Map<Integer, QrOrderRequestItem> snapshots = new HashMap<>();
         for (QrOrderRequestItem snapshot : requestItems.findByRequestIdOrderByLineIndexAsc(id)) {
-            quotedPrices.put(snapshot.getLineIndex(), snapshot.getUnitPrice());
+            snapshots.put(snapshot.getLineIndex(), snapshot);
         }
         BigDecimal currentTotal = BigDecimal.ZERO;
         for (int index = 0; index < lines.size(); index++) {
-            if (!quotedPrices.isEmpty() && !indexes.contains(index)) continue;
+            if (!snapshots.isEmpty() && !indexes.contains(index)) continue;
             AddItemRequest line = lines.get(index);
             var product = products.findById(line.getProductId()).orElseThrow(() -> new BusinessException("Món không tồn tại", "QR_INVALID_PRODUCT"));
             if (!product.isActive() || product.isSoldOut()) throw new BusinessException("Món đã hết hoặc ngừng bán", "QR_PRODUCT_UNAVAILABLE");
@@ -209,17 +203,16 @@ public class QrOrderingService {
                 unit = unit.add(topping.getExtraPrice());
             }
             currentTotal = currentTotal.add(unit.multiply(BigDecimal.valueOf(line.getQuantity())));
-            if (!quotedPrices.isEmpty() && (quotedPrices.get(index) == null || unit.compareTo(quotedPrices.get(index)) != 0))
+            var snapshot = snapshots.get(index);
+            if (!snapshots.isEmpty() && (snapshot == null || unit.compareTo(snapshot.getUnitPrice()) != 0))
                 throw new BusinessException("Giá món đã thay đổi. Hãy từ chối yêu cầu và báo khách gửi lại.", "QR_PRICE_CHANGED");
         }
-        if (quotedPrices.isEmpty() && currentTotal.compareTo((BigDecimal) r.get("estimated_total")) != 0)
+        if (snapshots.isEmpty() && currentTotal.compareTo((BigDecimal) r.get("estimated_total")) != 0)
             throw new BusinessException("Giá món đã thay đổi. Hãy từ chối yêu cầu và báo khách gửi lại.", "QR_PRICE_CHANGED");
         for (Integer index : indexes) {
             AddItemRequest line = lines.get(index);
-            line.setSource("CUSTOMER_QR");
-            OrderItem item = orders.addItemToOrder(orderId, line, user);
-            item.setSource("CUSTOMER_QR");
-            orderItems.save(item);
+            var snapshot = snapshots.get(index);
+            orders.addApprovedQrItem(orderId, line, snapshot == null ? null : snapshot.getOptionLabel(), user);
         }
         String status = indexes.size() == lines.size() ? "CONFIRMED" : "PARTIAL";
         requests.recordApproval(id, status, json.writeValueAsString(indexes),

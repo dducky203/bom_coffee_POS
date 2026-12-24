@@ -55,6 +55,7 @@ export function recipeKey(item) {
     item.product?.id ?? `unknown-${item.id}`, item.size ?? null, item.temperature ?? null,
     item.icePercent ?? null, item.sugarPercent ?? null,
     item.toppingKey ?? null, (item.note || '').trim(),
+    item.optionId ?? null, item.optionLabel ?? null,
   ])
 }
 
@@ -79,8 +80,9 @@ export function groupPreparation(items, { mode = 'dish', status = 'ALL', search 
     if (!isWorkingItem(item)) continue
     const counts = quantities(item)
     if (status !== 'ALL' && (!WORKING_STATUS_LABELS[status] || !counts[status])) continue
-    if (needle && !searchKey(`${item.product.name} ${tableNameOf(item)} #${item.order?.id}`).includes(needle)) continue
-    const key = mode === 'dish' ? `product-${item.product.id ?? `line-${item.id}`}` : `table-${item.order?.table?.id ?? `order-${item.order?.id}`}`
+    if (needle && !searchKey(`${item.product.name} ${item.optionLabel || ''} ${tableNameOf(item)} #${item.order?.id}`).includes(needle)) continue
+    const optionKey = item.optionLabel ? JSON.stringify([item.optionId, item.optionLabel]) : ''
+    const key = mode === 'dish' ? `product-${item.product.id ?? `line-${item.id}`}${optionKey}` : `table-${item.order?.table?.id ?? `order-${item.order?.id}`}`
     if (!groups.has(key)) groups.set(key, { key, items: [], counts: Object.fromEntries(Object.keys(STATUS_LABELS).map(s => [s, 0])) })
     const group = groups.get(key)
     group.items.push(item)

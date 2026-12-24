@@ -78,9 +78,9 @@ public class ReportServiceImpl implements ReportService {
         List<Order> orders = orderRepository.findCompletedOrdersBetweenWithStaff(start, end);
 
         Map<String, BigDecimal> byStaff = orders.stream()
-                .filter(o -> o.getStaff() != null)
+                .filter(o -> o.getStaff() != null || o.getStaffNameSnapshot() != null)
                 .collect(Collectors.groupingBy(
-                        o -> o.getStaff().getFullName(),
+                        o -> o.getStaff() != null ? o.getStaff().getFullName() : o.getStaffNameSnapshot(),
                         Collectors.reducing(
                                 BigDecimal.ZERO,
                                 o -> o.getFinalAmount() != null ? o.getFinalAmount() : BigDecimal.ZERO,

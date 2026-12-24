@@ -39,7 +39,8 @@ public record QrPublicSessionResponse(
             BigDecimal estimatedTotal,
             String rejectionReason,
             LocalDateTime createdAt,
-            List<BigDecimal> unitPrices
+            List<BigDecimal> unitPrices,
+            List<String> optionLabels
     ) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -59,6 +60,7 @@ public record QrPublicSessionResponse(
     public record OrderItem(
             Long id,
             String productName,
+            String optionLabel,
             Integer quantity,
             BigDecimal unitPrice,
             String note,

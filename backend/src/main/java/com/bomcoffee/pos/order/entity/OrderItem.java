@@ -41,6 +41,12 @@ public class OrderItem {
     @Column(length = 1000)
     private String note;
 
+    @Column(name = "option_id", length = 36)
+    private String optionId;
+
+    @Column(name = "option_label", length = 100)
+    private String optionLabel;
+
     @Column(name = "ice_percent")
     private Integer icePercent;
 

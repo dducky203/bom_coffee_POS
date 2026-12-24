@@ -6,8 +6,9 @@ import { qrApi } from '../../shared/lib/api'
 import { formatCurrency } from '../../shared/lib/utils'
 import { Button } from '../../shared/components/Button'
 import { Modal } from '../../shared/components/Modal'
+import { ProductOptionSelect } from '../../shared/components/ProductOptionSelect'
 import { Select } from '../../shared/components/Select'
-import { DRINK_SIZE_OPTIONS, DRINK_TEMPERATURE_OPTIONS, PERCENT_OPTIONS, extraPriceOf, selectedToppings } from '../../shared/lib/drinkOptions'
+import { DRINK_SIZE_OPTIONS, DRINK_TEMPERATURE_OPTIONS, PERCENT_OPTIONS, extraPriceOf, nameWithOption, productOption, selectedToppings } from '../../shared/lib/drinkOptions'
 import { QrStatusBadge } from './QrStatusBadge'
 
 const cls = 'rounded-xl border border-brand-200 bg-white px-3 py-2 text-brand-900 min-h-11'
@@ -31,7 +32,8 @@ export function QrCustomerPage() {
   const [state, setState] = useState({ requests: [], items: [] })
   const [cart, setCart] = useState([])
   const [showSubmitConfirmation, setShowSubmitConfirmation] = useState(false)
-  const [selected, setSelected] = useState(null)
+  const [selectedId, setSelected] = useState(null)
+  const selected = menu.products.find(product => product.id === selectedId)
   const [editingIndex, setEditingIndex] = useState(null)
   const [options, setOptions] = useState({ quantity: 1, size: 'L', temperature: '', icePercent: 100, sugarPercent: 100, toppingIds: [], note: '' })
   const [tab, setTab] = useState('menu')
@@ -195,7 +197,20 @@ export function QrCustomerPage() {
     return Number(basePrice) + extraPriceOf(toppingsOf(line))
   }
   const cartTotal = cart.reduce((sum, line) => sum + Number(line.quantity) * unitPriceOf(line), 0)
-  const cartUnavailable = cart.some(line => !menu.products.some(product => product.id === line.productId && !product.soldOut))
+  const cartLineProblem = line => {
+    const product = menu.products.find(entry => entry.id === line.productId)
+    if (!product || product.soldOut) return 'Món đã hết hoặc ngừng bán'
+    if (product.optionGroup ? !productOption(product, line.optionId) : line.optionId) {
+      return 'Lựa chọn đã thay đổi. Hãy sửa món.'
+    }
+    if (line.toppingIds?.some(id => !menu.toppings.some(topping => topping.id === id))) {
+      return 'Topping đã ngừng phục vụ. Hãy sửa món.'
+    }
+    return ''
+  }
+  const cartUnavailable = cart.some(cartLineProblem)
+  const selectedOption = productOption(selected, options.optionId)
+  const canAddSelected = Boolean(selected && !selected.soldOut && (!selected.optionGroup || selectedOption))
   const canOrder = session?.status === 'ACTIVE' || session?.status === 'PAYMENT_REQUESTED'
   const helpDisabled = type => !online || !canOrder || pendingHelp.includes(type)
   const paymentRequested = state.help?.some(request => request.type === 'PAYMENT'
@@ -212,25 +227,39 @@ export function QrCustomerPage() {
   }
   const openProduct = product => {
     if (!product || product.soldOut || !canOrder) return
-    setSelected(product)
+    setSelected(product.id)
     setEditingIndex(null)
     setOptions({ quantity: 1, size: 'L', temperature: '', icePercent: 100, sugarPercent: 100, toppingIds: [], note: '' })
   }
   const add = () => {
-    const line = { productId: selected.id, name: selected.name, basePrice: selected.basePrice, quantity: Number(options.quantity), note: options.note.trim(), size: selected.hasDrinkOptions ? options.size : null, temperature: selected.hasDrinkOptions ? options.temperature || null : null, icePercent: selected.hasDrinkOptions ? Number(options.icePercent) : null, sugarPercent: selected.hasDrinkOptions ? Number(options.sugarPercent) : null, toppingIds: options.toppingIds }
+    if (!canAddSelected) return
+    const line = {
+      productId: selected.id,
+      name: selected.name,
+      basePrice: selected.basePrice,
+      quantity: Number(options.quantity),
+      optionId: selectedOption?.id,
+      optionLabel: selectedOption?.label,
+      note: options.note.trim(),
+      size: selected.hasDrinkOptions ? options.size : null,
+      temperature: selected.hasDrinkOptions ? options.temperature || null : null,
+      icePercent: selected.hasDrinkOptions ? Number(options.icePercent) : null,
+      sugarPercent: selected.hasDrinkOptions ? Number(options.sugarPercent) : null,
+      toppingIds: options.toppingIds,
+    }
     setCart(current => editingIndex === null ? [...current, line] : current.map((item, index) => index === editingIndex ? line : item)); setSelected(null); setEditingIndex(null)
   }
   const edit = (line, index) => {
     const product = menu.products.find(item => item.id === line.productId)
     if (!product) return
-    setSelected(product); setEditingIndex(index)
-    setOptions({ quantity: line.quantity, size: line.size || 'L', temperature: line.temperature || '', icePercent: line.icePercent ?? 100, sugarPercent: line.sugarPercent ?? 100, toppingIds: line.toppingIds || [], note: line.note || '' })
+    setSelected(product.id); setEditingIndex(index)
+    setOptions({ quantity: line.quantity, size: line.size || 'L', temperature: line.temperature || '', icePercent: line.icePercent ?? 100, sugarPercent: line.sugarPercent ?? 100, toppingIds: toppingsOf(line).map(topping => topping.id), note: line.note || '', optionId: productOption(product, line.optionId)?.id })
   }
   const submit = async () => {
     if (!showSubmitConfirmation || !canSubmit) return
     setBusy(true); setError('')
     const cartSnapshot = JSON.stringify(cart)
-    const payload = cart.map(({ productId, quantity, note, size, temperature, icePercent, sugarPercent, toppingIds }) => ({ productId, quantity, note, size, temperature, icePercent, sugarPercent, toppingIds }))
+    const payload = cart.map(({ productId, quantity, note, size, temperature, icePercent, sugarPercent, toppingIds, optionId }) => ({ productId, quantity, note, size, temperature, icePercent, sugarPercent, toppingIds, optionId }))
     const payloadText = JSON.stringify(payload)
     const pendingKey = `qr-submit-${session.id}`
     let previous
@@ -257,7 +286,13 @@ export function QrCustomerPage() {
       setState(await qrApi.session(activeSession.accessToken))
     } catch (e) {
       if (e.code === 'QR_SESSION_CLOSED' || e.status === 410) finishSession(session)
-      else setError(e.message)
+      else {
+        setError(e.message)
+        if (['INVALID_PRODUCT_OPTION', 'QR_INVALID_OPTION', 'QR_INVALID_PRODUCT', 'QR_PRODUCT_UNAVAILABLE'].includes(e.code)) {
+          setShowSubmitConfirmation(false)
+          qrApi.menu(session.accessToken).then(setMenu, () => {})
+        }
+      }
     } finally { setBusy(false) }
   }
   const help = type => {
@@ -296,31 +331,31 @@ export function QrCustomerPage() {
             {cart.length > 0 && <button className="text-sm text-red-600" onClick={() => setCart([])}>Xóa toàn bộ</button>}
           </div>
           {cart.length === 0 && <p className="rounded-xl bg-white p-4 text-brand-600">Giỏ hàng đang trống. Hãy chọn món trong menu.</p>}
-          {cart.map((line, index) => (
-            <div key={index} className="space-y-2 rounded-xl border border-brand-200 bg-white p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 break-words">
-                  <b>{line.name}</b>
-                  {!menu.products.some(product => product.id === line.productId && !product.soldOut) && (
-                    <p className="text-xs text-red-600">Món đã hết hoặc ngừng bán</p>
-                  )}
-                  <p className="text-xs text-brand-600">
-                    {[line.size && `Size ${line.size}`, line.temperature === 'HOT' ? 'Nóng' : line.temperature === 'COLD' ? 'Lạnh' : '', line.note].filter(Boolean).join(' · ')}
-                  </p>
-                  <CartToppings toppings={toppingsOf(line)} />
+          {cart.map((line, index) => {
+            const problem = cartLineProblem(line)
+            return (
+              <div key={index} className="space-y-2 rounded-xl border border-brand-200 bg-white p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 break-words">
+                    <b>{nameWithOption(line.name, line.optionLabel)}</b>
+                    {problem && <p className="text-xs text-red-600">{problem}</p>}
+                    <p className="text-xs text-brand-600">
+                      {[line.size && `Size ${line.size}`, line.temperature === 'HOT' ? 'Nóng' : line.temperature === 'COLD' ? 'Lạnh' : '', line.note].filter(Boolean).join(' · ')}
+                    </p>
+                    <CartToppings toppings={toppingsOf(line)} />
+                  </div>
+                  <span className="shrink-0 font-semibold">{formatCurrency(line.quantity * unitPriceOf(line))}</span>
                 </div>
-                <span className="shrink-0 font-semibold">{formatCurrency(line.quantity * unitPriceOf(line))}</span>
+                <div className="flex items-center gap-3">
+                  <button aria-label="Giảm" className="grid min-h-11 min-w-11 place-items-center rounded-lg border" onClick={() => setCart(c => c.map((x, i) => i === index ? { ...x, quantity: Math.max(1, x.quantity - 1) } : x))}><Minus size={18} /></button>
+                  {line.quantity}
+                  <button aria-label="Tăng" className="grid min-h-11 min-w-11 place-items-center rounded-lg border" onClick={() => setCart(c => c.map((x, i) => i === index ? { ...x, quantity: Math.min(20, x.quantity + 1) } : x))}><Plus size={18} /></button>
+                  <button className="ml-auto text-brand-700" onClick={() => edit(line, index)}>Sửa</button>
+                  <button aria-label={`Xóa ${line.name} khỏi giỏ`} title="Xóa món" className="grid min-h-10 min-w-10 place-items-center rounded-lg text-red-600 hover:bg-red-50" onClick={() => setCart(c => c.filter((_, i) => i !== index))}><Trash2 size={18} /></button>
+                </div>
               </div>
-              <div className="flex items-center gap-3">
-                <button aria-label="Giảm" className="grid min-h-11 min-w-11 place-items-center rounded-lg border" onClick={() => setCart(c => c.map((x, i) => i === index ? { ...x, quantity: Math.max(1, x.quantity - 1) } : x))}><Minus size={18} /></button>
-                {line.quantity}
-                <button aria-label="Tăng" className="grid min-h-11 min-w-11 place-items-center rounded-lg border" onClick={() => setCart(c => c.map((x, i) => i === index ? { ...x, quantity: Math.min(20, x.quantity + 1) } : x))}><Plus size={18} /></button>
-                <button className="ml-auto text-brand-700" onClick={() => edit(line, index)}>Sửa</button>
-                <button aria-label={`Xóa ${line.name} khỏi giỏ`} title="Xóa món" className="grid min-h-10 min-w-10 place-items-center rounded-lg text-red-600 hover:bg-red-50" onClick={() => setCart(c => c.filter((_, i) => i !== index))}><Trash2 size={18} /></button>
-              </div>
-            </div>
-          ))}
-          {cartUnavailable && <p className="text-sm text-red-600">Vui lòng xóa món đã hết khỏi giỏ.</p>}
+            )
+          })}
           <p className="text-right font-bold">Tạm tính: {formatCurrency(cartTotal)}</p>
           <Button className="w-full" disabled={!canSubmit} onClick={openSubmitConfirmation}>{busy ? 'Đang gửi...' : 'Gửi yêu cầu gọi món'}</Button>
         </div>
@@ -349,7 +384,7 @@ export function QrCustomerPage() {
                     return (
                       <li key={index} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                         <span className="min-w-0 break-words">
-                          {line.quantity} × {name}
+                          {line.quantity} × {nameWithOption(name, request.option_labels?.[index])}
                           {price != null && ` · ${formatCurrency(Number(price) * Number(line.quantity))}`}
                         </span>
                         {accepted && <QrStatusBadge status="NOT_ACCEPTED" />}
@@ -368,7 +403,7 @@ export function QrCustomerPage() {
                 <QrStatusBadge status={item.status} label={item.status === 'PENDING' ? 'Chờ pha chế' : undefined} />
               </div>
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <span className="min-w-0 break-words">{item.quantity} × {item.product_name}</span>
+                <span className="min-w-0 break-words">{item.quantity} × {nameWithOption(item.product_name, item.option_label)}</span>
                 <span className="shrink-0 text-sm">{formatCurrency(item.unit_price)}{item.quantity > 1 && ' / món'}</span>
               </div>
               {Number(item.completed_quantity || 0) > 0 && Number(item.completed_quantity || 0) < Number(item.quantity) && <small className="block">Đã xong {item.completed_quantity}/{item.quantity}</small>}
@@ -414,7 +449,7 @@ export function QrCustomerPage() {
         {cart.map((line, index) => (
           <li key={index} className="flex justify-between gap-3 py-2 first:pt-0">
             <div className="min-w-0 break-words">
-              <span>{line.quantity} × {line.name}</span>
+              <span>{line.quantity} × {nameWithOption(line.name, line.optionLabel)}</span>
               <CartToppings toppings={toppingsOf(line)} />
             </div>
             <span className="shrink-0">{formatCurrency(line.quantity * unitPriceOf(line))}</span>
@@ -429,7 +464,44 @@ export function QrCustomerPage() {
       {!online && <p role="status" className="mt-3 text-sm text-amber-800">Mất kết nối Internet.</p>}
       {online && !canOrder && <p role="status" className="mt-3 text-sm text-amber-800">Bàn hiện không nhận thêm món.</p>}
     </Modal>
-    {selected && <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/50 sm:items-center" onClick={() => { setSelected(null); setEditingIndex(null) }}><div className="max-h-[90vh] w-full space-y-3 overflow-auto rounded-t-2xl bg-white p-5 sm:max-w-lg sm:rounded-2xl" onClick={e => e.stopPropagation()}><h2 className="text-xl font-bold">{selected.name}</h2>{selected.imageUrl && <img src={selected.imageUrl} alt="" className="h-32 w-full rounded-lg object-cover" />}{selected.description && <p className="text-sm text-brand-600">{selected.description}</p>}<p>{formatCurrency(selected.basePrice)}</p>{selected.hasDrinkOptions && <><div className="grid grid-cols-2 gap-x-3 gap-y-2"><label className="block text-sm">Size<Select aria-label="Size đồ uống" value={options.size} options={DRINK_SIZE_OPTIONS} onChange={value => setOptions(o => ({ ...o, size: value }))} /></label><label className="block text-sm">Nóng / lạnh<Select aria-label="Nóng hoặc lạnh" value={options.temperature} options={DRINK_TEMPERATURE_OPTIONS} onChange={value => setOptions(o => ({ ...o, temperature: value }))} /></label><label className="block text-sm">Đá<Select aria-label="Đá" value={options.icePercent} options={PERCENT_OPTIONS.map(value => ({ value, label: `${value}%` }))} onChange={value => setOptions(o => ({ ...o, icePercent: Number(value) }))} /></label><label className="block text-sm">Đường<Select aria-label="Đường" value={options.sugarPercent} options={PERCENT_OPTIONS.map(value => ({ value, label: `${value}%` }))} onChange={value => setOptions(o => ({ ...o, sugarPercent: Number(value) }))} /></label></div>{selected.hasDrinkOptions && menu.toppings.length > 0 && <label className="block text-sm">Topping<Select aria-label="Topping" multiple value={options.toppingIds} placeholder="Không chọn topping" options={menu.toppings.map(t => ({ value: t.id, label: `${t.name} (+${formatCurrency(t.extraPrice)})` }))} onChange={toppingIds => setOptions(o => ({ ...o, toppingIds }))} /></label>}</>}{<label className="block text-sm">Ghi chú<input className={`${cls} mt-1 w-full rounded-lg`} maxLength={300} value={options.note} onChange={e => setOptions(o => ({ ...o, note: e.target.value }))} /></label>}<p className="font-bold">Tạm tính: {formatCurrency(Number(options.quantity) * (Number(selected.basePrice) + options.toppingIds.reduce((sum, id) => sum + Number(menu.toppings.find(t => t.id === id)?.extraPrice || 0), 0)))}</p><div className="grid grid-cols-3 items-end gap-3"><div><span className="mb-1 block text-sm">Số lượng</span><div className="flex h-11 items-center justify-between rounded-lg border border-brand-200"><button type="button" aria-label="Giảm số lượng" disabled={options.quantity <= 1} className="grid h-full w-9 place-items-center disabled:opacity-40" onClick={() => setOptions(o => ({ ...o, quantity: Math.max(1, o.quantity - 1) }))}><Minus size={16} /></button><span className="min-w-5 text-center font-semibold">{options.quantity}</span><button type="button" aria-label="Tăng số lượng" disabled={options.quantity >= 20} className="grid h-full w-9 place-items-center disabled:opacity-40" onClick={() => setOptions(o => ({ ...o, quantity: Math.min(20, o.quantity + 1) }))}><Plus size={16} /></button></div></div><Button className="col-span-2 w-full rounded-lg" onClick={add}>{editingIndex === null ? 'Thêm vào giỏ' : 'Lưu thay đổi'}</Button></div></div></div>}
+    {selected && (
+      <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/50 sm:items-center" onClick={() => { setSelected(null); setEditingIndex(null) }}>
+        <div className="max-h-[90vh] w-full space-y-3 overflow-auto rounded-t-2xl bg-white p-5 sm:max-w-lg sm:rounded-2xl" onClick={event => event.stopPropagation()}>
+          <h2 className="text-xl font-bold">{selected.name}</h2>
+          {selected.imageUrl && <img src={selected.imageUrl} alt="" className="h-32 w-full rounded-lg object-cover" />}
+          {selected.description && <p className="text-sm text-brand-600">{selected.description}</p>}
+          <p>{formatCurrency(selected.basePrice)}</p>
+          <ProductOptionSelect group={selected.optionGroup} value={options.optionId}
+            onChange={optionId => setOptions(previous => ({ ...previous, optionId }))} />
+          {selected.hasDrinkOptions && (
+            <>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+                <label className="block text-sm">Size<Select aria-label="Size đồ uống" value={options.size} options={DRINK_SIZE_OPTIONS} onChange={value => setOptions(o => ({ ...o, size: value }))} /></label>
+                <label className="block text-sm">Nóng / lạnh<Select aria-label="Nóng hoặc lạnh" value={options.temperature} options={DRINK_TEMPERATURE_OPTIONS} onChange={value => setOptions(o => ({ ...o, temperature: value }))} /></label>
+                <label className="block text-sm">Đá<Select aria-label="Đá" value={options.icePercent} options={PERCENT_OPTIONS.map(value => ({ value, label: `${value}%` }))} onChange={value => setOptions(o => ({ ...o, icePercent: Number(value) }))} /></label>
+                <label className="block text-sm">Đường<Select aria-label="Đường" value={options.sugarPercent} options={PERCENT_OPTIONS.map(value => ({ value, label: `${value}%` }))} onChange={value => setOptions(o => ({ ...o, sugarPercent: Number(value) }))} /></label>
+              </div>
+              {menu.toppings.length > 0 && (
+                <label className="block text-sm">Topping<Select aria-label="Topping" multiple value={options.toppingIds} placeholder="Không chọn topping" options={menu.toppings.map(t => ({ value: t.id, label: `${t.name} (+${formatCurrency(t.extraPrice)})` }))} onChange={toppingIds => setOptions(o => ({ ...o, toppingIds }))} /></label>
+              )}
+            </>
+          )}
+          <label className="block text-sm">Ghi chú<input className={`${cls} mt-1 w-full rounded-lg`} maxLength={300} value={options.note} onChange={e => setOptions(o => ({ ...o, note: e.target.value }))} /></label>
+          <p className="font-bold">Tạm tính: {formatCurrency(options.quantity * (Number(selected.basePrice) + extraPriceOf(toppingsOf(options))))}</p>
+          <div className="grid grid-cols-3 items-end gap-3">
+            <div>
+              <span className="mb-1 block text-sm">Số lượng</span>
+              <div className="flex h-11 items-center justify-between rounded-lg border border-brand-200">
+                <button type="button" aria-label="Giảm số lượng" disabled={options.quantity <= 1} className="grid h-full w-9 place-items-center disabled:opacity-40" onClick={() => setOptions(o => ({ ...o, quantity: Math.max(1, o.quantity - 1) }))}><Minus size={16} /></button>
+                <span className="min-w-5 text-center font-semibold">{options.quantity}</span>
+                <button type="button" aria-label="Tăng số lượng" disabled={options.quantity >= 20} className="grid h-full w-9 place-items-center disabled:opacity-40" onClick={() => setOptions(o => ({ ...o, quantity: Math.min(20, o.quantity + 1) }))}><Plus size={16} /></button>
+              </div>
+            </div>
+            <Button className="col-span-2 w-full rounded-lg" onClick={add} disabled={!canAddSelected}>{editingIndex === null ? 'Thêm vào giỏ' : 'Lưu thay đổi'}</Button>
+          </div>
+        </div>
+      </div>
+    )}
     {cart.length > 0 && tab === 'menu' && !selected && <button onClick={() => setTab('cart')} aria-label={`Mở giỏ hàng, ${cart.reduce((n, item) => n + item.quantity, 0)} món`} title={`Giỏ hàng · ${formatCurrency(cartTotal)}`} className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-20 grid h-14 w-14 place-items-center rounded-full bg-brand-200/50 text-brand-900 shadow-sm ring-1 ring-white/80 backdrop-blur-sm transition hover:bg-brand-200/70 focus-visible:bg-brand-200/70 active:scale-95"><ShoppingBag size={22} /><span className="absolute -right-1 -top-1 grid min-h-6 min-w-6 place-items-center rounded-full border-2 border-white bg-red-600 px-1 text-xs font-bold text-white">{cart.reduce((n, item) => n + item.quantity, 0)}</span></button>}
     <nav className="fixed bottom-0 inset-x-0 z-10 bg-white border-t border-brand-200"><div className="max-w-3xl mx-auto grid grid-cols-4 text-xs">{[['menu', 'Menu', Coffee], ['cart', `Giỏ (${cart.reduce((n, i) => n + i.quantity, 0)})`, ShoppingBag], ['orders', 'Đã gọi', RefreshCw], ['help', 'Hỗ trợ', Bell]].map(([key, label, Icon]) => <button key={key} className={`min-h-16 flex flex-col items-center justify-center ${tab === key ? 'text-brand-700 font-bold' : 'text-brand-500'}`} onClick={() => setTab(key)}><Icon size={20} />{label}</button>)}</div></nav>
   </div>

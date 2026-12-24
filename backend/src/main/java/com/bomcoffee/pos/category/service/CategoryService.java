@@ -8,5 +8,7 @@ public interface CategoryService {
     List<Category> getAllCategories(boolean includeInactive);
     Category createCategory(Category category);
     Category updateCategory(Long id, Category category);
+    void setActive(Long id, boolean active);
     void deleteCategory(Long id);
+    void deleteCategoryPermanently(Long id);
 }

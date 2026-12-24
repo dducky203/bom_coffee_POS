@@ -4,9 +4,11 @@ import { Link } from 'react-router-dom'
 import { ArrowLeft, RefreshCw } from 'lucide-react'
 import { kdsApi } from '../../shared/lib/api'
 import { Button } from '../../shared/components/Button'
+import { Pagination } from '../../shared/components/Pagination'
 import { CountBadges } from './PreparationCard'
 import { itemTime, quantities, recipeLabel, STATUS_LABELS, tableNameOf } from './preparation'
 import { formatTimeMinute, todayInputDate } from '../../shared/lib/utils'
+import { nameWithOption } from '../../shared/lib/drinkOptions'
 
 const today = () => todayInputDate()
 const defaults = () => ({ from: today(), to: today(), status: '', keyword: '', page: 0, size: 20 })
@@ -19,6 +21,7 @@ export function KdsHistoryPage() {
   const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ['kds-history', params], queryFn: () => kdsApi.history(params),
     refetchOnReconnect: 'always', refetchOnWindowFocus: true,
+    placeholderData: previous => previous,
   })
   const validDates = Boolean(filters.from && filters.to && filters.from <= filters.to)
   const reset = () => { const values = defaults(); setFilters(values); setParams(values) }
@@ -53,22 +56,18 @@ export function KdsHistoryPage() {
     {error ? <p role="alert" className="text-red-600">Không tải được lịch sử: {error.message}</p>
       : isLoading ? <p className="text-center p-6">Đang tải lịch sử…</p>
         : <section aria-label="Kết quả lịch sử pha chế" className="space-y-3">
-          <p className="text-sm text-brand-500">{data?.totalElements ?? 0} dòng món phù hợp</p>
           {!data?.content?.length ? <p className="text-center p-8">Không có lịch sử phù hợp với bộ lọc.</p> :
             <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3">
               {data.content.map(item => <article key={item.id} className="min-w-0 break-words rounded-2xl border border-brand-200 dark:border-brand-700 bg-white dark:bg-brand-900 p-4 space-y-2">
-                <h2 className="text-lg font-bold">{item.product?.name} · {item.quantity} món</h2>
+                <h2 className="text-lg font-bold">{nameWithOption(item.product?.name, item.optionLabel)} · {item.quantity} món</h2>
                 <p className="text-sm font-semibold">{tableNameOf(item)} · Đơn #{item.order?.id}</p>
                 <p className="text-sm text-brand-600 dark:text-brand-300">{recipeLabel(item)}</p>
                 <CountBadges counts={quantities(item)} />
                 <div className="text-xs text-brand-500 space-y-1"><p>Gọi món: {formatTime(item.createdAt)}</p><p>Cập nhật: {formatTime(item.updatedAt || item.createdAt)}</p><p>Dòng món #{item.id}</p></div>
               </article>)}
             </div>}
-          {(data?.totalPages ?? 0) > 0 && <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-            <Button className="min-h-11" variant="outline" disabled={params.page === 0 || isFetching} onClick={() => setParams(p => ({ ...p, page: p.page - 1 }))}>Trang trước</Button>
-            <span className="text-sm">Trang {params.page + 1} / {data.totalPages}</span>
-            <Button className="min-h-11" variant="outline" disabled={params.page + 1 >= data.totalPages || isFetching} onClick={() => setParams(p => ({ ...p, page: p.page + 1 }))}>Trang sau</Button>
-          </div>}
+          <Pagination page={params.page} totalPages={data?.totalPages} totalItems={data?.totalElements}
+            itemLabel="dòng món" onPageChange={page => setParams(current => ({ ...current, page }))} isFetching={isFetching} />
         </section>}
   </div>
 }

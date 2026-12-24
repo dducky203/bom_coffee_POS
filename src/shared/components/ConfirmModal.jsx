@@ -12,8 +12,7 @@ export function ConfirmModal({
   confirmText = "Xác nhận",
   cancelText = "Hủy",
   isDestructive = false,
-  isLoading = false,
-  mobileSheet = false
+  isLoading = false
 }) {
   const actions = (
         <div className="flex flex-wrap items-center justify-end gap-3 w-full">
@@ -47,7 +46,7 @@ export function ConfirmModal({
         </div>
   )
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={title} className="max-w-md" mobileSheet={mobileSheet} footer={actions}>
+    <Modal isOpen={isOpen} onClose={onClose} title={title} className="max-w-md" footer={actions}>
       <div className="flex flex-col items-center sm:items-start text-center sm:text-left gap-4 py-2">
         <div className="flex items-start gap-4 w-full">
           <div className={`shrink-0 rounded-2xl p-3.5 shadow-sm border transition-all ${

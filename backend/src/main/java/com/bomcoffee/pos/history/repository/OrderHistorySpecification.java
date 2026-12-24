@@ -81,7 +81,7 @@ public final class OrderHistorySpecification {
                 } catch (NumberFormatException ignored) {
                     predicates.add(cb.or(
                             cb.like(cb.lower(root.get("table").get("name")), "%" + keyword + "%"),
-                            cb.like(cb.lower(root.get("staff").get("fullName")), "%" + keyword + "%"),
+                            cb.like(cb.lower(cb.coalesce(root.join("staff", JoinType.LEFT).get("fullName"), root.get("staffNameSnapshot"))), "%" + keyword + "%"),
                             cb.like(cb.lower(cb.coalesce(root.get("customerName"), "")), "%" + keyword + "%")
                     ));
                 }

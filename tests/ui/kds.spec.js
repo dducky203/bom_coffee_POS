@@ -7,7 +7,7 @@ function item(id, quantity, extra = {}) {
 }
 
 async function setup(page, initial, { sound = false } = {}) {
-  const state = { queue: initial, requests: [], checkoutRequests: [], historyRequests: [], sockets: [], rejectNext: false, errors: [] }
+  const state = { queue: initial, requests: [], itemCancellations: [], checkoutRequests: [], historyRequests: [], sockets: [], rejectNext: false, errors: [] }
   page.on('pageerror', error => state.errors.push(error.message))
   // All APIs are local fixtures; this suite never contacts the deployed POS.
   await page.addInitScript(({ soundEnabled }) => {
@@ -25,6 +25,17 @@ async function setup(page, initial, { sound = false } = {}) {
       const lines = state.queue.filter(i => i.order.table.id === tableId)
       const total = lines.reduce((sum, i) => sum + i.unitPrice * (i.quantity - (i.cancelledQuantity ?? (i.status === 'CANCELLED' ? i.quantity : 0))), 0)
       data = lines.length ? { ...lines[0].order, items: lines, billiardSessions: [], totalAmount: total, finalAmount: total } : null
+    }
+    const cancelItem = url.pathname.match(/\/orders\/(\d+)\/items\/(\d+)\/cancel$/)
+    if (cancelItem) {
+      const [, orderId, itemId] = cancelItem
+      const line = state.queue.find(i => i.order.id === Number(orderId) && i.id === Number(itemId))
+      if (!line || line.version !== Number(url.searchParams.get('expectedVersion'))) {
+        return route.fulfill({ status: 409, json: { success: false, message: 'Dữ liệu cũ' } })
+      }
+      state.itemCancellations.push(line.id)
+      line.status = 'CANCELLED'
+      line.version++
     }
     if (/\/orders\/\d+\/checkout$/.test(url.pathname)) {
       const orderId = Number(url.pathname.split('/').at(-2))
@@ -265,10 +276,14 @@ test('cancelling one table leaves the other table in the group; stale cancellati
 test('service staff can deliver directly from Order and KDS clears without barista clicks', async ({ page }) => {
   const state = await setup(page, [item(1, 2), item(2, 1)])
   await page.goto('/order/1')
-  await page.getByRole('button', { name: 'Đã giao 2', exact: true }).click()
+  const cancelItem = page.getByRole('button', { name: 'Hủy món', exact: true })
+  await expect(cancelItem).toBeEnabled()
+  await page.getByRole('button', { name: 'Ra món', exact: true }).click()
   await expect.poll(() => state.requests.length).toBe(1)
   expect(state.requests[0]).toEqual({ action: 'SERVE', items: [{ itemId: 1, quantity: 2, expectedVersion: 0 }] })
-  await expect(page.getByRole('button', { name: 'Đã giao 2', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Ra món', exact: true })).toHaveCount(0)
+  await expect(page.getByText('Đã phục vụ', { exact: true })).toBeVisible()
+  await expect(cancelItem).toHaveCount(0)
   await page.goto('/kds')
   await expect(page.getByRole('region', { name: 'Dòng 1 của Bàn 1', exact: true })).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Dòng 2 của Bàn 2', exact: true })).toBeVisible()
@@ -276,11 +291,10 @@ test('service staff can deliver directly from Order and KDS clears without baris
   expect(state.errors).toEqual([])
 })
 
-test('a pending line keeps other cancel and delivery controls usable', async ({ page }) => {
+test('a pending line keeps other cancel and delivery controls usable, including bulk delivery', async ({ page }) => {
   const first = item(1, 2)
-  const second = item(2, 1, { order: first.order })
-  const third = item(3, 1, { order: first.order })
-  const state = await setup(page, [first, second, third])
+  const otherItems = [2, 3, 4, 5, 6].map(id => item(id, 1, { order: first.order }))
+  const state = await setup(page, [first, ...otherItems])
   let resume
   state.beforePreparation = () => new Promise(resolve => { resume = resolve })
   try {
@@ -301,18 +315,31 @@ test('a pending line keeps other cancel and delivery controls usable', async ({ 
 
     await page.goto('/order/1')
     state.beforePreparation = () => new Promise(resolve => { resume = resolve })
-    const deliverButtons = page.getByRole('button', { name: 'Đã giao 1', exact: true })
+    const deliverButtons = page.getByRole('button', { name: 'Ra món', exact: true })
+    const deliverAll = page.getByRole('button', { name: 'Ra tất cả', exact: true })
     await deliverButtons.first().click()
     await expect.poll(() => state.requests.length).toBe(2)
     await expect(deliverButtons.first()).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Thanh toán & trả bàn', exact: true })).toBeDisabled()
-    await deliverButtons.last().click()
+    await deliverButtons.nth(1).click()
+    await expect(deliverButtons.nth(1)).toBeDisabled()
+
+    await page.getByRole('button', { name: 'Hủy món', exact: true }).nth(2).click()
+    const itemDialog = page.getByRole('dialog', { name: 'Hủy món đã gửi bếp?' })
+    await itemDialog.getByRole('button', { name: 'Xác nhận hủy món', exact: true }).click()
+    await expect(itemDialog).toHaveCount(0)
+    await expect(deliverButtons.nth(2)).toBeDisabled()
+
+    await deliverAll.click()
+    await expect(deliverAll).toBeDisabled()
     await expect(deliverButtons.last()).toBeDisabled()
     expect(state.requests).toHaveLength(2)
+    expect(state.itemCancellations).toEqual([])
     state.beforePreparation = undefined
     resume()
     await expect(deliverButtons).toHaveCount(0)
-    expect(state.requests.map(request => request.items[0].itemId)).toEqual([1, 2, 3])
+    expect(state.requests.map(request => request.items.map(line => line.itemId))).toEqual([[1], [2], [3], [5, 6]])
+    expect(state.itemCancellations).toEqual([4])
     await expect(page.getByRole('button', { name: 'Thanh toán & trả bàn', exact: true })).toBeEnabled()
   } finally {
     state.beforePreparation = undefined
@@ -383,12 +410,24 @@ test.describe('responsive cards with separated table details', () => {
   }
 })
 
-test('return-table checkout previews the deduction and cancellation removes only that order from KDS', async ({ page }) => {
+test('return-table checkout confirms the deduction and removes only that order from KDS', async ({ page }) => {
   const state = await setup(page, [item(1, 5, { completedQuantity: 3, servedQuantity: 3 }), item(2, 2)])
+  await page.setViewportSize({ width: 390, height: 820 })
   await page.goto('/order/1')
-  await expect(page.getByText('Trả bàn sẽ hủy 2 món chưa giao, trừ 20.000 ₫.', { exact: true })).toBeVisible()
-  await expect(page.getByText('Cần thanh toán khi trả bàn: 30.000 ₫', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Thanh toán & trả bàn', exact: true }).click()
+  await page.getByRole('button', { name: /^0 món/ }).click()
+  const warning = 'Trả bàn sẽ hủy 2 món chưa giao, trừ 20.000 ₫.'
+  const checkoutButton = page.getByRole('button', { name: 'Thanh toán & trả bàn', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Xác nhận trả bàn', exact: true })
+  await expect(page.getByText(warning, { exact: true })).toHaveCount(0)
+  await checkoutButton.click()
+  await expect(dialog.getByText(warning, { exact: true })).toBeVisible()
+  await expect(dialog.getByText('Cần thanh toán khi trả bàn: 30.000 ₫', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('Hãy xác nhận đúng các món đã ra bàn trước khi thanh toán. Gửi & thanh toán trả trước vẫn giữ món để pha.', { exact: true })).toBeVisible()
+  await dialog.getByRole('button', { name: 'Quay lại', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(state.checkoutRequests).toHaveLength(0)
+  await checkoutButton.click()
+  await dialog.getByRole('button', { name: 'Xác nhận', exact: true }).click()
   await expect.poll(() => state.checkoutRequests.length).toBe(1)
   expect(state.checkoutRequests[0].payments[0].amount).toBe(30000)
   await expect(page).toHaveURL('/dashboard')
@@ -401,4 +440,12 @@ test('return-table checkout previews the deduction and cancellation removes only
   await expect(page.getByText('Đã hủy: 2', { exact: true })).toBeVisible()
   await expect(page.getByText('Đã phục vụ: 3', { exact: true })).toBeVisible()
   expect(state.errors).toEqual([])
+})
+
+test('return-table checkout proceeds directly when every item was served', async ({ page }) => {
+  const state = await setup(page, [item(1, 2, { status: 'SERVED', completedQuantity: 2, servedQuantity: 2 })])
+  await page.goto('/order/1')
+  await page.getByRole('button', { name: 'Thanh toán & trả bàn', exact: true }).click()
+  await expect(page).toHaveURL('/dashboard')
+  expect(state.checkoutRequests.map(request => request.payments[0].amount)).toEqual([20000])
 })

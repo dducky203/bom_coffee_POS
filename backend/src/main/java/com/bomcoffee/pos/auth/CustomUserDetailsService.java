@@ -22,12 +22,20 @@ public class CustomUserDetailsService implements UserDetailsService {
         User user = userRepository.findByUsername(username)
                 .orElseThrow(() -> new UsernameNotFoundException("Không tìm thấy user: " + username));
 
-        return new org.springframework.security.core.userdetails.User(
-                user.getUsername(),
-                user.getPasswordHash(),
-                user.isActive(),
-                true, true, true,
-                List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().getName()))
-        );
+        return new AccountPrincipal(user);
+    }
+
+    static final class AccountPrincipal extends org.springframework.security.core.userdetails.User {
+        private final Long accountId;
+
+        AccountPrincipal(User user) {
+            super(user.getUsername(), user.getPasswordHash(), user.isActive(), true, true, true,
+                    List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().getName())));
+            this.accountId = user.getId();
+        }
+
+        Long accountId() {
+            return accountId;
+        }
     }
 }

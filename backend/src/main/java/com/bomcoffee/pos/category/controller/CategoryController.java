@@ -2,7 +2,9 @@ package com.bomcoffee.pos.category.controller;
 
 import com.bomcoffee.pos.category.entity.Category;
 import com.bomcoffee.pos.category.service.CategoryService;
+import com.bomcoffee.pos.common.dto.ActiveStatusRequest;
 import com.bomcoffee.pos.common.response.ApiResponse;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -35,10 +37,24 @@ public class CategoryController {
         return ResponseEntity.ok(ApiResponse.success(categoryService.updateCategory(id, body)));
     }
 
+    @PatchMapping("/{id}/active")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<Void>> setActive(@PathVariable Long id, @Valid @RequestBody ActiveStatusRequest request) {
+        categoryService.setActive(id, request.active());
+        return ResponseEntity.ok(ApiResponse.success(null));
+    }
+
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
         categoryService.deleteCategory(id);
-        return ResponseEntity.ok(ApiResponse.success(null, "Xóa danh mục thành công"));
+        return ResponseEntity.ok(ApiResponse.success(null, "Đã ẩn danh mục"));
+    }
+
+    @DeleteMapping("/{id}/permanent")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<Void>> deletePermanently(@PathVariable Long id) {
+        categoryService.deleteCategoryPermanently(id);
+        return ResponseEntity.ok(ApiResponse.success(null, "Đã xóa vĩnh viễn danh mục"));
     }
 }

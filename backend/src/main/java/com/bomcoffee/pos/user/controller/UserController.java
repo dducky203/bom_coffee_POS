@@ -81,6 +81,12 @@ public class UserController {
         return ResponseEntity.ok(ApiResponse.success(userService.resetPassword(id, req), "Đặt lại mật khẩu thành công"));
     }
 
+    @DeleteMapping("/{id}")
+    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id, @AuthenticationPrincipal User currentUser) {
+        userService.deleteUser(id, currentUser);
+        return ResponseEntity.ok(ApiResponse.success(null, "Đã xóa vĩnh viễn tài khoản"));
+    }
+
     @Data
     public static class CreateUserRequest {
         @NotBlank(message = "Tên đăng nhập không được để trống")

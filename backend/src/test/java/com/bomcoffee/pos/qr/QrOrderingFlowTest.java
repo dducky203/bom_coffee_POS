@@ -1,6 +1,7 @@
 package com.bomcoffee.pos.qr;
 
 import com.bomcoffee.pos.category.entity.Category;
+import com.bomcoffee.pos.category.service.impl.CategoryServiceImpl;
 import com.bomcoffee.pos.common.enums.TableStatus;
 import com.bomcoffee.pos.common.enums.TableType;
 import com.bomcoffee.pos.common.exception.BusinessException;
@@ -11,11 +12,18 @@ import com.bomcoffee.pos.order.repository.OrderItemRepository;
 import com.bomcoffee.pos.order.service.impl.OrderServiceImpl;
 import com.bomcoffee.pos.payment.service.PaymentService;
 import com.bomcoffee.pos.product.entity.Product;
+import com.bomcoffee.pos.product.entity.Topping;
+import com.bomcoffee.pos.product.controller.ProductController.ProductRequest;
+import com.bomcoffee.pos.product.entity.ProductOptionGroup;
+import com.bomcoffee.pos.product.entity.ProductOptionGroup.Choice;
+import com.bomcoffee.pos.product.service.impl.ProductServiceImpl;
+import com.bomcoffee.pos.product.service.impl.ToppingServiceImpl;
 import com.bomcoffee.pos.qr.QrOrderingDtos.ConfirmRequest;
 import com.bomcoffee.pos.qr.QrOrderingDtos.HelpRequest;
 import com.bomcoffee.pos.qr.QrOrderingDtos.SubmitRequest;
 import com.bomcoffee.pos.table.entity.RestaurantTable;
 import com.bomcoffee.pos.table.service.TableService;
+import com.bomcoffee.pos.upload.CloudinaryService;
 import com.bomcoffee.pos.user.entity.Role;
 import com.bomcoffee.pos.user.entity.User;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -50,7 +58,8 @@ import static org.mockito.Mockito.when;
         QrPublicSessionService.class, QrPublicSessionReadRepository.class,
         QrOrderingService.class, QrVisitService.class, QrRequestJdbcRepository.class,
         QrSettingsService.class, QrSettingsJdbcRepository.class, QrReportService.class, QrReportRepository.class,
-        QrSessionLifecycleService.class, QrSessionLifecycleRepository.class})
+        QrSessionLifecycleService.class, QrSessionLifecycleRepository.class, ProductServiceImpl.class, QrCatalogUsage.class,
+        CategoryServiceImpl.class, ToppingServiceImpl.class})
 class QrOrderingFlowTest {
     @TestConfiguration
     static class JsonConfig {
@@ -63,9 +72,167 @@ class QrOrderingFlowTest {
     @Autowired OrderServiceImpl orders;
     @Autowired OrderItemRepository items;
     @Autowired ObjectMapper objectMapper;
+    @Autowired ProductServiceImpl catalog;
+    @Autowired CategoryServiceImpl categories;
+    @Autowired ToppingServiceImpl toppings;
     @MockBean TableService tables;
     @MockBean PaymentService payments;
     @MockBean NotificationService notifications;
+    @MockBean CloudinaryService cloudinary;
+
+    @Test void visibilityCanBeRestoredWithoutChangingCatalogDetails() {
+        var category = new Category();
+        category.setName("Đồ uống thử");
+        category.setSortOrder(7);
+        em.persist(category);
+
+        var product = new Product();
+        product.setName("Món thử");
+        product.setCategory(category);
+        product.setBasePrice(new BigDecimal("25000"));
+        product.setImageUrl("/images/logo.png");
+        product.setSoldOut(true);
+        em.persist(product);
+
+        var topping = new Topping();
+        topping.setName("Topping thử");
+        topping.setExtraPrice(new BigDecimal("5000"));
+        em.persist(topping);
+
+        categories.setActive(category.getId(), false);
+        catalog.setActive(product.getId(), false);
+        toppings.setActive(topping.getId(), false);
+        em.flush();
+        em.clear();
+
+        assertFalse(em.find(Category.class, category.getId()).isActive());
+        assertFalse(em.find(Product.class, product.getId()).isActive());
+        assertFalse(em.find(Topping.class, topping.getId()).isActive());
+
+        categories.setActive(category.getId(), true);
+        catalog.setActive(product.getId(), true);
+        toppings.setActive(topping.getId(), true);
+        em.flush();
+        em.clear();
+
+        var restoredCategory = em.find(Category.class, category.getId());
+        var restoredProduct = em.find(Product.class, product.getId());
+        var restoredTopping = em.find(Topping.class, topping.getId());
+        assertTrue(restoredCategory.isActive());
+        assertTrue(restoredProduct.isActive());
+        assertTrue(restoredTopping.isActive());
+        assertEquals(7, restoredCategory.getSortOrder());
+        assertEquals("/images/logo.png", restoredProduct.getImageUrl());
+        assertTrue(restoredProduct.isSoldOut());
+        assertEquals(0, new BigDecimal("5000").compareTo(restoredTopping.getExtraPrice()));
+    }
+
+    @Test void permanentDeletionRemovesUnusedEntriesAndKeepsCategoriesWithProducts() {
+        var category = new Category(); category.setName("Danh mục thử"); em.persist(category);
+        var product = new Product(); product.setName("Món thử"); product.setCategory(category);
+        product.setBasePrice(new BigDecimal("25000")); product.setActive(false); em.persist(product);
+        var topping = new Topping(); topping.setName("Topping thử"); topping.setExtraPrice(BigDecimal.ZERO);
+        em.persist(topping);
+        em.flush();
+
+        assertEquals("CATALOG_ENTRY_IN_USE", assertThrows(BusinessException.class,
+                () -> categories.deleteCategoryPermanently(category.getId())).getErrorCode());
+        catalog.deleteProductPermanently(product.getId());
+        categories.deleteCategoryPermanently(category.getId());
+        toppings.deletePermanently(topping.getId());
+        em.clear();
+        assertNull(em.find(Product.class, product.getId()));
+        assertNull(em.find(Category.class, category.getId()));
+        assertNull(em.find(Topping.class, topping.getId()));
+    }
+
+    @Test void permanentDeletionProtectsQrRequestsAndRetainsToppingsOnExistingOrders() throws Exception {
+        var category = new Category(); category.setName("Trà"); em.persist(category);
+        var product = new Product(); product.setName("Trà mơ"); product.setCategory(category);
+        product.setBasePrice(new BigDecimal("20000")); em.persist(product);
+        var legacyProduct = new Product(); legacyProduct.setName("Trà cũ"); legacyProduct.setCategory(category);
+        legacyProduct.setBasePrice(new BigDecimal("20000")); em.persist(legacyProduct);
+        var topping = new Topping(); topping.setName("Thạch mơ"); topping.setExtraPrice(new BigDecimal("5000"));
+        em.persist(topping);
+        var table = new RestaurantTable(); table.setName("Bàn thử xóa món"); table.setType(TableType.DRINK);
+        table.setQrToken("catalog-deletion-test"); em.persist(table); em.flush();
+        when(tables.getTableById(table.getId())).thenReturn(table);
+        var visit = qr.joinTable(table.getId(), null).getBody().getData();
+
+        var line = new AddItemRequest(); line.setProductId(product.getId()); line.setToppingIds(List.of(topping.getId()));
+        var submitted = qr.submit(visit.accessToken(), new SubmitRequest("deletion-check", List.of(line))).getBody().getData();
+        var legacy = new QrOrderRequest(); legacy.setIdempotencyKey("legacy-deletion-check"); legacy.setSessionId(visit.id());
+        legacy.setStatus("REJECTED"); legacy.setItemsJson(objectMapper.writeValueAsString(List.of(Map.of("productId", legacyProduct.getId(), "quantity", 1))));
+        em.persist(legacy); em.flush();
+
+        assertEquals("CATALOG_ENTRY_IN_USE", assertThrows(BusinessException.class,
+                () -> catalog.deleteProductPermanently(product.getId())).getErrorCode());
+        assertEquals("CATALOG_ENTRY_IN_USE", assertThrows(BusinessException.class,
+                () -> catalog.deleteProductPermanently(legacyProduct.getId())).getErrorCode());
+        assertEquals("CATALOG_ENTRY_IN_USE", assertThrows(BusinessException.class,
+                () -> toppings.deletePermanently(topping.getId())).getErrorCode());
+
+        qr.confirm(((Number) submitted.get("id")).longValue(), null, null);
+        toppings.deletePermanently(topping.getId());
+        assertEquals("CATALOG_ENTRY_IN_USE", assertThrows(BusinessException.class,
+                () -> catalog.deleteProductPermanently(product.getId())).getErrorCode());
+        var purchased = qr.publicSession(visit.accessToken()).getBody().getData().items().getFirst();
+        assertEquals(new BigDecimal("25000.00"), purchased.unitPrice());
+        assertTrue(purchased.note().contains("Thạch mơ"));
+        assertNull(em.find(Topping.class, topping.getId()));
+    }
+
+    @Test void configuredOptionsAreRequiredAtBothEntryPointsAndQrKeepsTheOriginalLabels() throws Exception {
+        var category = new Category(); category.setName("Trà sữa"); em.persist(category);
+        var table = new RestaurantTable(); table.setName("Bàn thử lựa chọn"); table.setType(TableType.DRINK);
+        table.setQrToken("same-price-options"); em.persist(table);
+        var create = new ProductRequest();
+        create.setCategoryId(category.getId());
+        create.setName("Trà sữa");
+        create.setBasePrice(new BigDecimal("30000"));
+        create.setOptionGroup(new ProductOptionGroup("Loại kem", List.of(
+                new Choice(null, "Kem cheese"), new Choice(null, "Kem muối"), new Choice(null, "Không kem"))));
+        Long productId = catalog.createProduct(create).getId();
+        em.flush();
+        em.clear();
+        when(tables.getTableById(table.getId())).thenReturn(table);
+
+        var visit = qr.joinTable(table.getId(), null).getBody().getData();
+        var options = catalog.getProductById(productId).getOptionGroup();
+        var menu = objectMapper.valueToTree(qr.menu(visit.accessToken()).getBody().getData());
+        assertEquals("Loại kem", menu.path("products").get(0).path("optionGroup").path("label").asText());
+        assertEquals(options.choices().getFirst().id(), menu.path("products").get(0).path("optionGroup").path("choices").get(0).path("id").asText());
+
+        var missing = new AddItemRequest(); missing.setProductId(productId);
+        assertEquals("INVALID_PRODUCT_OPTION", assertThrows(BusinessException.class,
+                () -> qr.submit(visit.accessToken(), new SubmitRequest("missing-option", List.of(missing)))).getErrorCode());
+        var lines = options.choices().stream().map(choice -> {
+            var line = new AddItemRequest(); line.setProductId(productId); line.setOptionId(choice.id());
+            return line;
+        }).toList();
+        var body = new SubmitRequest("valid-options", lines);
+        var submitted = qr.submit(visit.accessToken(), body).getBody().getData();
+        Long orderId = qr.publicSession(visit.accessToken()).getBody().getData().session().orderId();
+        assertEquals(List.of("Kem cheese", "Kem muối", "Không kem"),
+                qr.pending().getBody().getData().getFirst().get("option_labels"));
+        assertEquals("INVALID_PRODUCT_OPTION", assertThrows(BusinessException.class,
+                () -> orders.addItemToOrder(orderId, missing, null)).getErrorCode());
+        assertEquals("Kem muối", orders.addItemToOrder(orderId, lines.get(1), null).getOptionLabel());
+
+        var update = new ProductRequest();
+        update.setOptionGroup(new ProductOptionGroup("Loại kem", List.of(
+                new Choice(options.choices().get(1).id(), "Kem muối mới"), options.choices().get(2))));
+        catalog.updateProduct(productId, update);
+        assertEquals(submitted.get("id"), qr.submit(visit.accessToken(), body).getBody().getData().get("id"));
+        qr.confirm(((Number) submitted.get("id")).longValue(), null, null);
+        em.flush();
+
+        var served = qr.publicSession(visit.accessToken()).getBody().getData();
+        assertEquals(List.of("Kem muối", "Kem cheese", "Kem muối", "Không kem"),
+                served.items().stream().map(item -> item.optionLabel()).toList());
+        assertEquals(0, new BigDecimal("120000").compareTo(served.total()));
+        assertEquals("Kem muối mới", orders.addItemToOrder(orderId, lines.get(1), null).getOptionLabel());
+    }
 
     @Test void abandoningOrderRejectsRequestsAndNextGuestStartsAnEmptyVisit() throws Exception {
         var table = new RestaurantTable();

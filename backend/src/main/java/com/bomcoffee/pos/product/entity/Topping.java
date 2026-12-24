@@ -3,12 +3,14 @@ package com.bomcoffee.pos.product.entity;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
+@DynamicUpdate
 @Table(name = "toppings")
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class Topping {

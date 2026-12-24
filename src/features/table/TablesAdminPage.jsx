@@ -16,6 +16,12 @@ import { isTakeawayTable } from '../order/takeaway'
 
 const inputClass = 'w-full h-11 px-4 rounded-xl border border-brand-200 dark:border-brand-700 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none bg-white dark:bg-brand-800 text-brand-900 dark:text-brand-50 text-sm transition-all'
 
+const qrPrintStyles = `
+  /* A zero page margin hides the browser's print headers and footers. */
+  @page { margin: 0; }
+  p { font-size: 18px; font-weight: bold; }
+`
+
 const TYPE_OPTIONS = [
   { value: 'DRINK', label: 'Bàn nước' },
   { value: 'BILLIARD', label: 'Bàn bi-a' },
@@ -136,19 +142,18 @@ export function TablesAdminPage() {
     if (!publicOrderUrl) return
     const popup = window.open('', '_blank', 'width=900,height=700')
     if (!popup) return
-    popup.document.write('<html><head><title>QR các bàn</title><style>body{font:16px Arial;color:#563d2e}section{display:inline-block;width:45%;text-align:center;padding:20px;box-sizing:border-box;page-break-inside:avoid}svg{width:220px;height:220px}h2{margin:8px}img{width:64px}</style></head><body></body></html>')
-    for (const table of tables.filter(t => t.type === 'DRINK' && !isTakeawayTable(t) && t.active !== false && t.qrEnabled !== false && t.qrToken)) { const section = popup.document.createElement('section'); const logo = popup.document.createElement('img'); logo.src = `${window.location.origin}/images/logo.png`; logo.alt = 'Bom Coffee'; section.appendChild(logo); const brand = popup.document.createElement('h2'); brand.textContent = 'Bom Coffee'; section.appendChild(brand); const heading = popup.document.createElement('h2'); heading.textContent = table.name; section.appendChild(heading); const graphic = popup.document.createElement('div'); graphic.innerHTML = svgFor(table); section.appendChild(graphic); const note = popup.document.createElement('p'); note.textContent = 'Quét mã QR để gọi món · Không cần tải ứng dụng'; section.appendChild(note); popup.document.body.appendChild(section) }
+    popup.document.write(`<html><head><title>QR các bàn</title><style>${qrPrintStyles}body{font:16px Arial;color:#563d2e}section{display:inline-block;width:45%;text-align:center;padding:20px;box-sizing:border-box;page-break-inside:avoid}svg{width:220px;height:220px}h2{margin:8px}img{width:64px}</style></head><body></body></html>`)
+    for (const table of tables.filter(t => t.type === 'DRINK' && !isTakeawayTable(t) && t.active !== false && t.qrEnabled !== false && t.qrToken)) { const section = popup.document.createElement('section'); const logo = popup.document.createElement('img'); logo.src = `${window.location.origin}/images/logo.png`; logo.alt = 'Bom Coffee'; section.appendChild(logo); const brand = popup.document.createElement('h2'); brand.textContent = 'Bom Coffee'; section.appendChild(brand); const heading = popup.document.createElement('h2'); heading.textContent = table.name; section.appendChild(heading); const graphic = popup.document.createElement('div'); graphic.innerHTML = svgFor(table); section.appendChild(graphic); const note = popup.document.createElement('p'); note.textContent = 'Quét mã QR để gọi món'; section.appendChild(note); popup.document.body.appendChild(section) }
     popup.document.close(); popup.focus(); popup.print()
   }
   const printQr = table => {
     if (!qrUrl(table)) return
     const popup = window.open('', '_blank', 'width=480,height=620')
     if (!popup) return
-    popup.document.write('<html><head><title>QR gọi món</title><style>body{font:16px Arial;text-align:center;padding:36px;color:#563d2e}svg{width:260px;height:260px}h1{font-size:28px}img{width:72px}</style></head><body><img id="logo" alt="Bom Coffee"><h2>Bom Coffee</h2><h1 id="table-name"></h1><p>Quét mã QR để gọi món</p><p>Không cần tải ứng dụng</p><div id="qr"></div><p id="qr-url"></p></body></html>')
+    popup.document.write(`<html><head><title>QR gọi món</title><style>${qrPrintStyles}body{font:16px Arial;text-align:center;padding:36px;color:#563d2e}svg{width:260px;height:260px}h1{font-size:28px}img{width:72px}</style></head><body><img id="logo" alt="Bom Coffee"><h2>Bom Coffee</h2><h1 id="table-name"></h1><p>Quét mã QR để gọi món</p><div id="qr"></div></body></html>`)
     popup.document.getElementById('logo').src = `${window.location.origin}/images/logo.png`
     const svg = document.querySelector('[data-qr-preview]')?.outerHTML
     popup.document.getElementById('table-name').textContent = table.name
-    popup.document.getElementById('qr-url').textContent = qrUrl(table)
     if (svg) popup.document.getElementById('qr').innerHTML = svg
     popup.document.close()
     popup.focus()

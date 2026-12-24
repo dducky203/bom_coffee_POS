@@ -5,13 +5,14 @@ import { useAuthStore } from './store'
 import { getValidToken, qrApi } from '../shared/lib/api'
 import { prefetchCatalog } from '../shared/lib/queries'
 import { useOrderRealtime } from '../shared/lib/useOrderRealtime'
+import { CloseButton } from '../shared/components/CloseButton'
 import { LoadingPage } from '../shared/components/Loading'
 import { qrHelpQuery, QR_INBOX_PATH, QR_STAFF_ROLES, QR_SUPPORT_PATH } from '../features/qr/qrStaff'
 import { useQrNotifications } from '../features/qr/useQrNotifications'
 import { 
   LogOut, LayoutGrid, Coffee, Clock, PieChart, CupSoda, 
   CircleDollarSign, FileText, Users, Sun, Moon, Sparkles, Shield,
-  MoreHorizontal, X, Table2, PanelLeftClose, PanelLeftOpen, QrCode, Bell
+  MoreHorizontal, Table2, PanelLeftClose, PanelLeftOpen, QrCode, Bell
 } from 'lucide-react'
 
 const ROLE_DISPLAY = {
@@ -375,13 +376,10 @@ export function Layout() {
                   <p className="text-[11px] text-brand-500 dark:text-brand-400">Các tính năng quản lý & báo cáo</p>
                 </div>
               </div>
-              <button
-                type="button"
+              <CloseButton
+                label="Đóng danh mục mở rộng"
                 onClick={() => setIsMoreMenuOpen(false)}
-                className="p-1.5 rounded-full bg-brand-100 dark:bg-brand-800 text-brand-600 dark:text-brand-300 hover:bg-brand-200"
-              >
-                <X size={18} />
-              </button>
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-2.5 pt-1">

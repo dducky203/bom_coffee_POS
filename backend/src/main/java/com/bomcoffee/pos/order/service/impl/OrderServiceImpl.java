@@ -121,7 +121,7 @@ public class OrderServiceImpl implements OrderService {
         lockTableForOrder(req.getTableId());
         RestaurantTable table = findTable(req.getTableId());
         Order order = resolveSubmittedOrder(table, req, currentUser);
-        addItemsToOrder(order, req.getItems(), currentUser);
+        addItemsToOrder(order, req.getItems(), currentUser, null);
         attachOrphanBilliardSessions(order);
         pruneStaleBilliardSessions(order);
         if (req.isPayNow()) {
@@ -210,13 +210,26 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     public OrderItem addItemToOrder(Long orderId, AddItemRequest req, User currentUser) {
+        return addItemToOrder(orderId, req, currentUser, null);
+    }
+
+    @Override
+    public OrderItem addApprovedQrItem(Long orderId, AddItemRequest req, String optionLabel, User currentUser) {
+        req.setSource("CUSTOMER_QR");
+        return addItemToOrder(orderId, req, currentUser, new QrOptionSnapshot(optionLabel));
+    }
+
+    private OrderItem addItemToOrder(Long orderId, AddItemRequest req, User currentUser, QrOptionSnapshot qrOption) {
         Order order = loadOrderGraph(orderId);
         order.requireTakeawayName();
-        List<OrderItem> saved = addItemsToOrder(order, List.of(req), currentUser);
+        List<OrderItem> saved = addItemsToOrder(order, List.of(req), currentUser, qrOption);
         return saved.get(0);
     }
 
-    private List<OrderItem> addItemsToOrder(Order order, List<AddItemRequest> reqs, User currentUser) {
+    // An approved QR request already validated and recorded the choice when the customer sent it.
+    private record QrOptionSnapshot(String label) {}
+
+    private List<OrderItem> addItemsToOrder(Order order, List<AddItemRequest> reqs, User currentUser, QrOptionSnapshot qrOption) {
         if (order.getStatus() != OrderStatus.OPEN) {
             throw new BusinessException("Đơn hàng đã đóng", "ORDER_CLOSED");
         }
@@ -235,9 +248,11 @@ public class OrderServiceImpl implements OrderService {
                 .collect(Collectors.toSet());
         Map<Long, Topping> toppingsById = toppingIds.isEmpty()
                 ? Map.of()
-                : toppingRepository.findAllById(toppingIds).stream()
-                        .filter(Topping::isActive)
+                : toppingRepository.findActiveForOrder(toppingIds).stream()
                         .collect(Collectors.toMap(Topping::getId, t -> t, (a, b) -> a));
+        if (toppingsById.size() != toppingIds.size()) {
+            throw new BusinessException("Topping đã ngừng phục vụ hoặc đã bị xóa. Hãy chọn lại món.", "TOPPING_UNAVAILABLE");
+        }
 
         String updatedBy = currentUser != null ? currentUser.getUsername() : null;
         if (order.getItems() == null) {
@@ -256,6 +271,7 @@ public class OrderServiceImpl implements OrderService {
                   throw new BusinessException("Món đã hết hoặc ngừng bán", "PRODUCT_UNAVAILABLE");
               }
 
+            String optionLabel = qrOption == null ? product.resolveOptionLabel(req.getOptionId()) : qrOption.label();
             int ice = normalizePercent(req.getIcePercent(), product.isHasDrinkOptions());
             int sugar = normalizePercent(req.getSugarPercent(), product.isHasDrinkOptions());
             List<Topping> toppings = List.of();
@@ -263,7 +279,6 @@ public class OrderServiceImpl implements OrderService {
                 toppings = req.getToppingIds().stream()
                         .distinct().sorted()
                         .map(toppingsById::get)
-                        .filter(Objects::nonNull)
                         .toList();
             }
             BigDecimal extra = toppings.stream()
@@ -287,7 +302,7 @@ public class OrderServiceImpl implements OrderService {
 
             // Kitchen additions keep their own call time and never join an already accepted batch.
             OrderItem existing = requiresKitchen(product) || "CUSTOMER_QR".equals(req.getSource()) ? null
-                    : findMergeableItem(order.getItems(), product.getId(), note, unitPrice, targetStatus);
+                    : findMergeableItem(order.getItems(), product.getId(), req.getOptionId(), optionLabel, note, unitPrice, targetStatus);
             if (existing != null) {
                 existing.setQuantity((existing.getQuantity() != null ? existing.getQuantity() : 0) + qty);
                 existing.setUpdatedBy(updatedBy);
@@ -302,6 +317,8 @@ public class OrderServiceImpl implements OrderService {
                 item.setQuantity(qty);
                 item.setUnitPrice(unitPrice);
                 item.setNote(note);
+                item.setOptionId(req.getOptionId());
+                item.setOptionLabel(optionLabel);
                 item.setIcePercent(product.isHasDrinkOptions() ? ice : null);
                 item.setSugarPercent(product.isHasDrinkOptions() ? sugar : null);
                 item.setSize(size);
@@ -363,6 +380,8 @@ public class OrderServiceImpl implements OrderService {
     private OrderItem findMergeableItem(
             List<OrderItem> items,
             Long productId,
+            String optionId,
+            String optionLabel,
             String note,
             BigDecimal unitPrice,
             OrderItemStatus targetStatus) {
@@ -378,6 +397,9 @@ public class OrderServiceImpl implements OrderService {
                 continue;
             }
             if (item.getProduct() == null || !productId.equals(item.getProduct().getId())) {
+                continue;
+            }
+            if (!Objects.equals(optionId, item.getOptionId()) || !Objects.equals(optionLabel, item.getOptionLabel())) {
                 continue;
             }
             String existingNote = item.getNote() == null ? "" : item.getNote().trim();

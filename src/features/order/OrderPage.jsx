@@ -10,7 +10,7 @@ import { ConfirmModal } from '../../shared/components/ConfirmModal'
 import { LoadingPage } from '../../shared/components/Loading'
 import { Modal } from '../../shared/components/Modal'
 import { billiardApi, kdsApi, orderApi, qrApi } from '../../shared/lib/api'
-import { buildDrinkNote } from '../../shared/lib/drinkOptions'
+import { buildDrinkNote, nameWithOption } from '../../shared/lib/drinkOptions'
 import { categoriesQuery, productsQuery, tablesQuery, toppingsQuery } from '../../shared/lib/queries'
 import { durationSecondsBetween, formatCurrency, formatPlayDuration, formatTimeOnly, liveElapsedSeconds } from '../../shared/lib/utils'
 import { OrderHeader } from './components/OrderHeader'
@@ -85,6 +85,7 @@ function OrderEditor({ table, takeaway, takeawayOrderId, orderPath }) {
   const [cancelItemTarget, setCancelItemTarget] = useState(null)
   const [quantityTarget, setQuantityTarget] = useState(null)
   const [editedQuantity, setEditedQuantity] = useState(1)
+  const [checkoutOrderId, setCheckoutOrderId] = useState(null)
   const [showCancelOrderModal, setShowCancelOrderModal] = useState(false)
   const [showCartOptions, setShowCartOptions] = useState(false)
 
@@ -157,6 +158,7 @@ function OrderEditor({ table, takeaway, takeawayOrderId, orderPath }) {
           icePercent: item.options?.ice ?? 100,
           sugarPercent: item.options?.sugar ?? 100,
           toppingIds: item.options?.toppingIds || [],
+          optionId: item.options?.optionId,
           size: item.options?.size?.trim() || undefined,
           temperature: item.options?.temperature || undefined,
         }
@@ -182,7 +184,11 @@ function OrderEditor({ table, takeaway, takeawayOrderId, orderPath }) {
         navigate(backPath, { replace: takeaway })
       }
     },
-    onError: (err) => setError(err.message),
+    onError: (err) => {
+      setError(err.message)
+      if (err.code === 'INVALID_PRODUCT_OPTION') void queryClient.invalidateQueries({ queryKey: ['products'] })
+      if (err.code === 'TOPPING_UNAVAILABLE') void queryClient.invalidateQueries({ queryKey: ['toppings'] })
+    },
   })
 
   const checkout = useMutation({
@@ -251,10 +257,11 @@ function OrderEditor({ table, takeaway, takeawayOrderId, orderPath }) {
     },
   })
 
-  const lineMutationKey = ['order-line-action', numericTableId]
+  const lineMutationKey = ['order-line-action', order?.id]
   const lineMutation = useMutation({
     mutationKey: lineMutationKey,
-    scope: { id: `order-line-action-${numericTableId}` },
+    // Changes to separate lines can still recalculate the same order total.
+    scope: { id: `order-line-action-${order?.id}` },
     mutationFn: ({ action, orderId, items, quantity }) => {
       const [item] = items
       if (action === 'cancel') return orderApi.cancelItem(orderId, item.id, item.version)
@@ -266,8 +273,11 @@ function OrderEditor({ table, takeaway, takeawayOrderId, orderPath }) {
       if (action === 'quantity') setQuantityTarget(current => current?.id === items[0].id ? null : current)
     },
     onError: err => setError(err.message),
-    onSettled: () => Promise.all([orderKey, ['orders', 'takeaway', numericTableId], ['kds-queue']]
-      .map(queryKey => queryClient.invalidateQueries({ queryKey }))),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['orders', 'takeaway', numericTableId] })
+      void queryClient.invalidateQueries({ queryKey: ['kds-queue'] })
+      return queryClient.invalidateQueries({ queryKey: orderKey })
+    },
   })
   const pendingLines = useMutationState({
     filters: { mutationKey: lineMutationKey, status: 'pending' },
@@ -294,13 +304,12 @@ function OrderEditor({ table, takeaway, takeawayOrderId, orderPath }) {
   const runLineAction = (action, items, quantity) => {
     if (!order || lineActionsDisabled || items.length === 0) return false
     if (paidTakeaway && action !== 'serve') return false
-    const ids = new Set(items.map(item => item.id))
-    if (queryClient.isMutating({
-      mutationKey: lineMutationKey,
-      predicate: entry => entry.state.variables.items.some(item => ids.has(item.id)),
-    })) return false
+    const pending = queryClient.getMutationCache().findAll({ mutationKey: lineMutationKey, status: 'pending' })
+    const busyIds = new Set(pending.flatMap(entry => entry.state.variables.items.map(item => item.id)))
+    const availableItems = items.filter(item => !busyIds.has(item.id))
+    if (availableItems.length === 0) return false
     setError('')
-    lineMutation.mutate({ action, orderId: order.id, items, quantity })
+    lineMutation.mutate({ action, orderId: order.id, items: availableItems, quantity })
     return true
   }
   const editingQuantity = pendingItemIds.has(quantityTarget?.id)
@@ -333,6 +342,19 @@ function OrderEditor({ table, takeaway, takeawayOrderId, orderPath }) {
     return { quantity: summary.quantity + quantity, amount: summary.amount + quantity * Number(item.unitPrice || 0) }
   }, { quantity: 0, amount: 0 })
   const checkoutTotal = Math.max(0, orderTotal + (liveBilliard ? billiardAmount : 0) - checkoutCancellation.amount)
+  const checkoutBlocked = !order || orderWritePending || missingTakeawayName
+  const requestCheckout = () => {
+    if (checkoutBlocked) return
+    if (checkoutCancellation.quantity > 0) {
+      checkout.reset()
+      setCheckoutOrderId(order.id)
+      return
+    }
+    checkout.mutate()
+  }
+  const closeCheckout = () => {
+    if (!checkout.isPending) setCheckoutOrderId(null)
+  }
 
   if (takeawayOrderId && orderLoading) return <LoadingPage text="Đang tải đơn mang về..." />
   if (takeawayOrderId && !order) {
@@ -431,9 +453,8 @@ function OrderEditor({ table, takeaway, takeawayOrderId, orderPath }) {
           setPaymentMethod={setPaymentMethod}
           PAYMENT_METHODS={PAYMENT_METHODS}
           sendOrder={sendOrder}
-          checkout={checkout}
-          checkoutCancellation={checkoutCancellation}
-          checkoutTotal={checkoutTotal}
+          isCheckingOut={checkout.isPending}
+          onRequestCheckout={requestCheckout}
           numericTableId={numericTableId}
         />
 
@@ -450,6 +471,31 @@ function OrderEditor({ table, takeaway, takeawayOrderId, orderPath }) {
         )}
       </div>
 
+      <Modal
+        isOpen={checkoutOrderId !== null && order?.id === checkoutOrderId}
+        onClose={closeCheckout}
+        title={takeaway ? 'Xác nhận thanh toán đơn' : 'Xác nhận trả bàn'}
+        footer={
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" disabled={checkout.isPending} onClick={closeCheckout}>Quay lại</Button>
+            <Button disabled={checkoutBlocked} onClick={() => { if (!checkoutBlocked) checkout.mutate() }}>
+              {checkout.isPending ? 'Đang xử lý...' : 'Xác nhận'}
+            </Button>
+          </div>
+        }
+      >
+        <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 p-3 text-sm leading-relaxed text-brand-800 dark:text-brand-200 space-y-2">
+          {checkoutCancellation.quantity > 0 && (
+            <p>{takeaway ? 'Đóng đơn' : 'Trả bàn'} sẽ hủy {checkoutCancellation.quantity} món chưa giao, trừ {formatCurrency(checkoutCancellation.amount)}.</p>
+          )}
+          <p className="font-bold">Cần thanh toán khi {takeaway ? 'đóng đơn' : 'trả bàn'}: {formatCurrency(checkoutTotal)}</p>
+          {checkoutCancellation.quantity > 0 && (
+            <p>Hãy xác nhận đúng các món đã {takeaway ? 'giao cho khách' : 'ra bàn'} trước khi thanh toán.{!hasQrVisit && ' Gửi & thanh toán trả trước vẫn giữ món để pha.'}</p>
+          )}
+        </div>
+        {checkout.error && <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">{checkout.error.message}</p>}
+      </Modal>
+
       <ConfirmModal isOpen={confirmNewBilliardSession} title="Bắt đầu phiên Bi-a mới?"
         message="Phiên trước đã chốt tiền. Xác nhận nếu khách tiếp tục chơi và cần mở phiên tính giờ mới."
         confirmText="Bắt đầu phiên mới" isLoading={startBilliard.isPending}
@@ -458,7 +504,7 @@ function OrderEditor({ table, takeaway, takeawayOrderId, orderPath }) {
 
       <Modal isOpen={!!quantityTarget} title="Sửa số lượng món đang chờ" onClose={() => !editingQuantity && setQuantityTarget(null)}>
         <div className="space-y-4">
-          <p>{quantityTarget?.product?.name} · Đơn #{order?.id}</p>
+          <p>{nameWithOption(quantityTarget?.product?.name, quantityTarget?.optionLabel)} · Đơn #{order?.id}</p>
           <label className="flex items-center justify-between">Số lượng
             <input type="number" min="1" step="1" value={editedQuantity} aria-label="Số lượng mới"
               disabled={editingQuantity} onChange={e => setEditedQuantity(e.target.value === '' ? '' : Number(e.target.value))}
@@ -492,7 +538,7 @@ function OrderEditor({ table, takeaway, takeawayOrderId, orderPath }) {
       >
         {cancelItemTarget && (
           <p className="text-sm text-brand-700 dark:text-brand-200">
-            Hủy <span className="font-bold">{cancelItemTarget.quantity}x {cancelItemTarget.product?.name}</span>.
+            Hủy <span className="font-bold">{cancelItemTarget.quantity}x {nameWithOption(cancelItemTarget.product?.name, cancelItemTarget.optionLabel)}</span>.
             {cancelItemTarget.startedQuantity > 0 || cancelItemTarget.status !== 'PENDING'
               ? ' CẢNH BÁO: Món đang pha, đã xong hoặc đã phục vụ. Cần báo pha chế trước khi hủy.' : ''}
             {' '}Món sẽ chuyển sang Đã hủy trên KDS, tiền sẽ được trừ khỏi hóa đơn. Khách có thể order món khác ngay sau đó.

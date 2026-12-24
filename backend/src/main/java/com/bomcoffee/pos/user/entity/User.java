@@ -36,6 +36,15 @@ public class User {
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
 
+    @JsonIgnore
+    @Column(name = "require_bound_token")
+    private Boolean requireBoundToken;
+
+    @PrePersist
+    void requireAccountBoundTokens() {
+        requireBoundToken = true;
+    }
+
     @CreationTimestamp
     private LocalDateTime createdAt;
 

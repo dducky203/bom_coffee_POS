@@ -1,11 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, Eye, EyeOff, KeyRound, Lock, Pencil, Plus, Search, Unlock, Users, Phone, Calendar, Shield } from 'lucide-react'
+import { Eye, EyeOff, KeyRound, Lock, Pencil, Plus, Search, Trash2, Unlock, Users, Phone, Calendar, Shield } from 'lucide-react'
 import { useAuthStore } from '../../app/store'
 import { userApi } from '../../shared/lib/api'
 import { Button } from '../../shared/components/Button'
 import { Modal } from '../../shared/components/Modal'
+import { Pagination } from '../../shared/components/Pagination'
 import { ConfirmModal } from '../../shared/components/ConfirmModal'
 import { Badge } from '../../shared/components/Badge'
 import { Toggle } from '../../shared/components/Toggle'
@@ -42,10 +43,16 @@ function roleLabel(role) {
   return ROLE_LABELS[role] || role
 }
 
-function pageNumbers(current, total) {
-  if (total <= 7) return Array.from({ length: total }, (_, i) => i)
-  const pages = new Set([0, total - 1, current, current - 1, current + 1])
-  return [...pages].filter(p => p >= 0 && p < total).sort((a, b) => a - b)
+function DeleteAccountButton({ staff, isSelf, onClick }) {
+  return (
+    <button type="button" disabled={isSelf} onClick={() => onClick(staff)}
+      aria-label={`Xóa vĩnh viễn tài khoản ${staff.username}`}
+      title={isSelf ? 'Không thể xóa tài khoản đang đăng nhập' : 'Xóa vĩnh viễn tài khoản'}
+      className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-red-200 px-3 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:opacity-40 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950/40 md:min-h-0 md:border-0 md:p-2">
+      <Trash2 size={16} aria-hidden="true" />
+      <span className="md:sr-only">Xóa vĩnh viễn</span>
+    </button>
+  )
 }
 
 export function StaffPage() {
@@ -61,6 +68,7 @@ export function StaffPage() {
   const [passwordForm, setPasswordForm] = useState(null)
   const [showPassword, setShowPassword] = useState(false)
   const [confirmLock, setConfirmLock] = useState(null)
+  const [confirmDelete, setConfirmDelete] = useState(null)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -97,9 +105,6 @@ export function StaffPage() {
   })
 
   const staffs = data?.content || []
-  const totalPages = data?.totalPages || 0
-  const totalElements = data?.totalElements || 0
-  const pages = pageNumbers(page, totalPages)
   const stats = {
     total: statsData?.total ?? 0,
     active: statsData?.active ?? 0,
@@ -130,6 +135,20 @@ export function StaffPage() {
     onSuccess: () => { setPasswordForm(null); setError(''); setShowPassword(false) },
     onError: (err) => setError(err.message),
   })
+
+  const deleteStaff = useMutation({
+    mutationFn: userApi.remove,
+    onSuccess: () => {
+      setConfirmDelete(null)
+      invalidate()
+      void queryClient.invalidateQueries({ queryKey: ['history-staffs'] })
+    },
+  })
+
+  const requestDelete = staff => {
+    deleteStaff.reset()
+    setConfirmDelete(staff)
+  }
 
   if (currentUser?.role !== 'ADMIN') {
     return <Navigate to="/" replace />
@@ -236,13 +255,10 @@ export function StaffPage() {
         </select>
       </div>
 
-      {/* Counter & Page size filter */}
       <div className="flex items-center justify-between text-xs sm:text-sm text-brand-600 dark:text-brand-400">
-        <p className="font-medium">
-          {isFetching && !isLoading ? 'Đang tải...' : `${totalElements} nhân viên`}
-        </p>
-        <div className="flex items-center gap-2">
-          <span>Hiển thị</span>
+        {isFetching && !isLoading && <p role="status">Đang tải...</p>}
+        <label className="ml-auto flex items-center gap-2">
+          <span>Mỗi trang</span>
           <select
             className="min-h-11 px-2 border border-brand-200 dark:border-brand-700 rounded-lg bg-white dark:bg-brand-800 text-brand-900 dark:text-brand-50 outline-none text-xs font-medium"
             value={size}
@@ -250,7 +266,7 @@ export function StaffPage() {
           >
             {PAGE_SIZES.map(n => <option key={n} value={n}>{n} / trang</option>)}
           </select>
-        </div>
+        </label>
       </div>
 
       {/* Staff List: Mobile Cards View (sm:hidden) */}
@@ -353,6 +369,7 @@ export function StaffPage() {
                   {staff.active ? <Lock size={14} /> : <Unlock size={14} />}
                   <span>{staff.active ? 'Khóa' : 'Mở khóa'}</span>
                 </Button>
+                <DeleteAccountButton staff={staff} isSelf={isSelf} onClick={requestDelete} />
               </div>
             </div>
           )
@@ -440,6 +457,7 @@ export function StaffPage() {
                         >
                           {staff.active ? <Lock size={17} /> : <Unlock size={17} />}
                         </button>
+                        <DeleteAccountButton staff={staff} isSelf={isSelf} onClick={requestDelete} />
                       </div>
                     </td>
                   </tr>
@@ -457,44 +475,8 @@ export function StaffPage() {
         </div>
       </div>
 
-      {/* Pagination Controls */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-        <p className="text-xs sm:text-sm text-brand-600 dark:text-brand-400">
-          Trang {totalPages === 0 ? 0 : page + 1} / {Math.max(totalPages, 1)}
-        </p>
-        <div className="flex items-center gap-1">
-          <Button variant="outline" size="sm" disabled={page === 0} onClick={() => setPage(p => Math.max(0, p - 1))} className="rounded-xl">
-            <ChevronLeft size={16} />
-          </Button>
-          {pages.map((p, index) => {
-            const prev = pages[index - 1]
-            return (
-              <React.Fragment key={p}>
-                {prev != null && p - prev > 1 && <span className="px-1 text-brand-400">...</span>}
-                <button
-                  type="button"
-                  onClick={() => setPage(p)}
-                  className={`h-9 min-w-9 px-2 rounded-xl text-xs font-bold border transition-all ${
-                    p === page ? 'bg-brand-600 text-white border-brand-600 shadow-sm' : 'bg-white dark:bg-brand-800 border-brand-200 dark:border-brand-700 text-brand-700 dark:text-brand-300'
-                  }`}
-                >
-                  {p + 1}
-                </button>
-              </React.Fragment>
-            )
-          })}
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={page >= totalPages - 1 || totalPages === 0}
-            onClick={() => setPage(p => p + 1)}
-            className="rounded-xl"
-          >
-            <ChevronRight size={16} />
-          </Button>
-        </div>
-      </div>
-
+      <Pagination page={page} totalPages={data?.totalPages} totalItems={data?.totalElements}
+        itemLabel="nhân viên" onPageChange={setPage} isFetching={isFetching} />
       {/* Form Modal */}
       <Modal isOpen={Boolean(form)} onClose={() => { setForm(null); setError('') }} title={form?.id ? 'Sửa nhân viên' : 'Thêm nhân viên'}>
         {form && (
@@ -627,6 +609,20 @@ export function StaffPage() {
         confirmText={confirmLock?.active ? 'Khóa' : 'Mở khóa'}
         isDestructive={Boolean(confirmLock?.active)}
         isLoading={toggleActive.isPending}
+      />
+      <ConfirmModal
+        isOpen={Boolean(confirmDelete)}
+        onClose={() => { if (!deleteStaff.isPending) setConfirmDelete(null) }}
+        onConfirm={() => { if (confirmDelete && !deleteStaff.isPending) deleteStaff.mutate(confirmDelete.id) }}
+        title="Xóa vĩnh viễn tài khoản?"
+        message={<>
+          Xóa tài khoản <strong>@{confirmDelete?.username}</strong> ({confirmDelete?.fullName}). Thao tác này không thể hoàn tác. Đơn hàng và giao dịch đã ghi nhận vẫn được giữ.
+          {deleteStaff.error && <span role="alert" className="mt-3 block text-red-700 dark:text-red-300">{deleteStaff.error.message}</span>}
+        </>}
+        confirmText="Xóa vĩnh viễn"
+        cancelText="Giữ tài khoản"
+        isDestructive
+        isLoading={deleteStaff.isPending}
       />
     </div>
   )

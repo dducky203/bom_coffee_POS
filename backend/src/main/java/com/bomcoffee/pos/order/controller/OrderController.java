@@ -7,6 +7,7 @@ import com.bomcoffee.pos.order.entity.OrderItem;
 import com.bomcoffee.pos.order.dto.TakeawayOrderSummary;
 import com.bomcoffee.pos.order.service.OrderService;
 import com.bomcoffee.pos.user.entity.User;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -135,6 +136,8 @@ public class OrderController {
         private Integer icePercent;
         private Integer sugarPercent;
         private List<Long> toppingIds;
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        @jakarta.validation.constraints.Size(max = 36) private String optionId;
         private String source;
         @jakarta.validation.constraints.Size(max = 50) private String size;
         @jakarta.validation.constraints.Pattern(regexp = "HOT|COLD") private String temperature;

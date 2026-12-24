@@ -26,18 +26,19 @@ public class DemoUserInitializer implements ApplicationRunner {
     @Override
     @Transactional
     public void run(ApplicationArguments args) {
+        if (userRepository.count() != 0) return;
         String hash = passwordEncoder.encode(DEMO_PASSWORD);
-        upsert("admin", "Quản trị viên", "ADMIN", "0901234567", hash);
-        upsert("kds", "Nhân viên pha chế", "BARTENDER", "0901234568", hash);
-        upsert("waiter", "Nhân viên phục vụ", "WAITER", "0901234569", hash);
-        upsert("cashier", "Thu ngân", "CASHIER", "0901234570", hash);
-        log.info("Demo accounts ready. Password for admin/kds/waiter/cashier is {}", DEMO_PASSWORD);
+        create("admin", "Quản trị viên", "ADMIN", "0901234567", hash);
+        create("kds", "Nhân viên pha chế", "BARTENDER", "0901234568", hash);
+        create("waiter", "Nhân viên phục vụ", "WAITER", "0901234569", hash);
+        create("cashier", "Thu ngân", "CASHIER", "0901234570", hash);
+        log.info("Created initial demo accounts");
     }
 
-    private void upsert(String username, String fullName, String roleName, String phone, String hash) {
+    private void create(String username, String fullName, String roleName, String phone, String hash) {
         Role role = roleRepository.findByName(roleName)
                 .orElseThrow(() -> new IllegalStateException("Missing role: " + roleName));
-        User user = userRepository.findByUsername(username).orElseGet(User::new);
+        User user = new User();
         user.setUsername(username);
         user.setPasswordHash(hash);
         user.setFullName(fullName);

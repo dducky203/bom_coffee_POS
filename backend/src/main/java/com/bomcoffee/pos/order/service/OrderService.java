@@ -19,6 +19,7 @@ public interface OrderService {
     Order createOrder(CreateOrderRequest req, User currentUser);
     Order submitOrder(SubmitOrderRequest req, User currentUser);
     OrderItem addItemToOrder(Long orderId, AddItemRequest req, User currentUser);
+    OrderItem addApprovedQrItem(Long orderId, AddItemRequest req, String optionLabel, User currentUser);
     /** Hủy 1 món đã gửi bếp (hết hàng / khách đổi món) — soft cancel, giữ lịch sử. */
     Order cancelItem(Long orderId, Long itemId, Long expectedVersion, User currentUser);
     /** Hủy cả đơn OPEN khi khách về / không dùng bàn nữa. */

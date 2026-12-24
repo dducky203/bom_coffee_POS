@@ -1,8 +1,10 @@
 package com.bomcoffee.pos.product.controller;
 
+import com.bomcoffee.pos.common.dto.ActiveStatusRequest;
 import com.bomcoffee.pos.common.response.ApiResponse;
 import com.bomcoffee.pos.product.entity.Topping;
 import com.bomcoffee.pos.product.service.ToppingService;
+import jakarta.validation.Valid;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -37,11 +39,25 @@ public class ToppingController {
         return ResponseEntity.ok(ApiResponse.success(toppingService.update(id, request), "Cập nhật topping thành công"));
     }
 
+    @PatchMapping("/{id}/active")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<Void>> setActive(@PathVariable Long id, @Valid @RequestBody ActiveStatusRequest request) {
+        toppingService.setActive(id, request.active());
+        return ResponseEntity.ok(ApiResponse.success(null));
+    }
+
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
         toppingService.delete(id);
         return ResponseEntity.ok(ApiResponse.success(null, "Ẩn topping thành công"));
+    }
+
+    @DeleteMapping("/{id}/permanent")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<Void>> deletePermanently(@PathVariable Long id) {
+        toppingService.deletePermanently(id);
+        return ResponseEntity.ok(ApiResponse.success(null, "Đã xóa vĩnh viễn topping"));
     }
 
     @Data

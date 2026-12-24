@@ -3,8 +3,9 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { qrApi } from '../../shared/lib/api'
 import { formatCurrency, formatDateTime } from '../../shared/lib/utils'
+import { nameWithOption } from '../../shared/lib/drinkOptions'
 import { Select } from '../../shared/components/Select'
-import { Button } from '../../shared/components/Button'
+import { Pagination } from '../../shared/components/Pagination'
 import { QrStatusBadge } from './QrStatusBadge'
 
 const statuses = [
@@ -15,6 +16,7 @@ const statuses = [
 function parse(value) { try { return typeof value === 'string' ? JSON.parse(value) : value || [] } catch { return [] } }
 
 const dateFieldClass = 'block h-11 w-full min-w-0 rounded-xl border border-brand-200 bg-white px-3 text-sm text-brand-900 shadow-sm dark:border-brand-700 dark:bg-brand-800 dark:text-brand-50'
+const PAGE_SIZE = 10
 
 export function QrHistoryPanel({ tables, products }) {
   const navigate = useNavigate()
@@ -23,8 +25,10 @@ export function QrHistoryPanel({ tables, products }) {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [page, setPage] = useState(0)
-  const params = { status, tableId: tableId || undefined, from: from || undefined, to: to || undefined, page, size: 10 }
-  const { data, isLoading, error } = useQuery({ queryKey: ['qr-history', params], queryFn: () => qrApi.history(params) })
+  const params = { status, tableId: tableId || undefined, from: from || undefined, to: to || undefined, page, size: PAGE_SIZE }
+  const { data, isLoading, isFetching, error } = useQuery({
+    queryKey: ['qr-history', params], queryFn: () => qrApi.history(params), placeholderData: previous => previous,
+  })
   const update = setter => value => { setter(value); setPage(0) }
   const productName = id => products.find(product => product.id === id)?.name || `Món #${id}`
   return <section className="space-y-3 rounded-2xl border border-brand-200 bg-white p-4 dark:bg-brand-800 dark:border-brand-700">
@@ -56,10 +60,11 @@ export function QrHistoryPanel({ tables, products }) {
     <div className="grid gap-3 md:grid-cols-2">{data?.items?.map(request => <article key={request.id} className="rounded-xl border border-brand-200 p-3 dark:border-brand-700">
       <div className="flex flex-wrap items-center justify-between gap-2"><b>{request.table_name} · #{request.id}</b><QrStatusBadge status={request.status} /></div>
       <p className="text-xs text-brand-500">{formatDateTime(request.created_at)} · {formatCurrency(request.estimated_total)}</p>
-      <ul className="mt-2 space-y-1 text-sm">{parse(request.items_json).map((line, index) => <li key={index}>{line.quantity} × {productName(line.productId)}{request.unit_prices?.[index] != null && ` · ${formatCurrency(Number(request.unit_prices[index]) * Number(line.quantity))}`}{request.status === 'PARTIAL' && !parse(request.accepted_indexes).includes(index) ? ' · Không nhận' : ''}</li>)}</ul>
+      <ul className="mt-2 space-y-1 text-sm">{parse(request.items_json).map((line, index) => <li key={index}>{line.quantity} × {nameWithOption(productName(line.productId), request.option_labels?.[index])}{request.unit_prices?.[index] != null && ` · ${formatCurrency(Number(request.unit_prices[index]) * Number(line.quantity))}`}{request.status === 'PARTIAL' && !parse(request.accepted_indexes).includes(index) ? ' · Không nhận' : ''}</li>)}</ul>
       {request.rejection_reason && <p className="mt-2 text-sm text-red-600">Lý do: {request.rejection_reason}</p>}
       <button className="mt-2 text-sm font-semibold text-brand-700 underline" onClick={() => navigate(`/dashboard/staff/order/${request.table_id}`)}>Xem đơn bàn</button>
     </article>)}</div>
-    {!!data?.total && <div className="flex items-center justify-between gap-3 text-sm"><span>{data.total} yêu cầu</span><div className="flex items-center gap-2"><Button variant="outline" disabled={page === 0} onClick={() => setPage(value => value - 1)}>Trước</Button><span>Trang {page + 1}</span><Button variant="outline" disabled={(page + 1) * 10 >= data.total} onClick={() => setPage(value => value + 1)}>Sau</Button></div></div>}
+    <Pagination page={page} totalPages={data ? Math.ceil(data.total / PAGE_SIZE) : undefined} totalItems={data?.total}
+      itemLabel="yêu cầu" onPageChange={setPage} isFetching={isFetching} />
   </section>
 }

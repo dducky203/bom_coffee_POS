@@ -20,10 +20,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -86,24 +84,23 @@ public class QrPublicSessionService {
         if (requests.isEmpty()) return List.of();
 
         var requestIds = requests.stream().map(QrOrderRequest::getId).toList();
-        Map<Long, List<BigDecimal>> pricesByRequest = new HashMap<>();
-        for (QrOrderRequestItem item : requestItems.findByRequestIdInOrderByRequestIdAscLineIndexAsc(requestIds)) {
-            List<BigDecimal> prices = pricesByRequest.computeIfAbsent(item.getRequestId(), ignored -> new ArrayList<>());
-            while (prices.size() <= item.getLineIndex()) prices.add(null);
-            prices.set(item.getLineIndex(), item.getUnitPrice());
-        }
+        var snapshotsByRequest = requestItems.findByRequestIdInOrderByRequestIdAscLineIndexAsc(requestIds).stream()
+                .collect(Collectors.groupingBy(QrOrderRequestItem::getRequestId));
 
         return requests.stream()
-                .map(request -> new OrderRequest(
-                        request.getId(),
-                        request.getStatus(),
-                        readSnapshot(request.getItemsJson(), RequestItem.class),
-                        request.getAcceptedIndexes() == null ? null : readSnapshot(request.getAcceptedIndexes(), Integer.class),
-                        request.getEstimatedTotal(),
-                        request.getRejectionReason(),
-                        request.getCreatedAt(),
-                        pricesByRequest.getOrDefault(request.getId(), List.of())
-                ))
+                .map(request -> {
+                    var snapshots = snapshotsByRequest.getOrDefault(request.getId(), List.of());
+                    return new OrderRequest(
+                            request.getId(),
+                            request.getStatus(),
+                            readSnapshot(request.getItemsJson(), RequestItem.class),
+                            request.getAcceptedIndexes() == null ? null : readSnapshot(request.getAcceptedIndexes(), Integer.class),
+                            request.getEstimatedTotal(),
+                            request.getRejectionReason(),
+                            request.getCreatedAt(),
+                            QrOrderRequestItem.valuesByLine(snapshots, QrOrderRequestItem::getUnitPrice),
+                            QrOrderRequestItem.valuesByLine(snapshots, QrOrderRequestItem::getOptionLabel));
+                })
                 .toList();
     }
 

@@ -7,6 +7,7 @@ import com.bomcoffee.pos.product.entity.Topping;
 import com.bomcoffee.pos.product.repository.ToppingRepository;
 import com.bomcoffee.pos.product.service.ToppingService;
 import com.bomcoffee.pos.notification.NotificationService;
+import com.bomcoffee.pos.qr.QrCatalogUsage;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +22,7 @@ public class ToppingServiceImpl implements ToppingService {
 
     private final ToppingRepository toppingRepository;
     private final NotificationService notifications;
+    private final QrCatalogUsage qrCatalogUsage;
 
     @Override
     public List<Topping> getAll(boolean includeInactive) {
@@ -61,10 +63,27 @@ public class ToppingServiceImpl implements ToppingService {
 
     @Override
     public void delete(Long id) {
+        setActive(id, false);
+    }
+
+    @Override
+    public void setActive(Long id, boolean active) {
         Topping topping = toppingRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Topping", id));
-        topping.setActive(false);
+        topping.setActive(active);
         toppingRepository.save(topping);
+        notifications.broadcastQrMenuUpdate();
+    }
+
+    @Override
+    public void deletePermanently(Long id) {
+        Topping topping = toppingRepository.findForDeletion(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Topping", id));
+        if (qrCatalogUsage.pendingRequestUsesTopping(id)) {
+            throw new BusinessException("Topping đang có trong yêu cầu QR chờ duyệt. Hãy xử lý yêu cầu đó trước khi xóa.", "CATALOG_ENTRY_IN_USE");
+        }
+        toppingRepository.delete(topping);
+        toppingRepository.flush();
         notifications.broadcastQrMenuUpdate();
     }
 

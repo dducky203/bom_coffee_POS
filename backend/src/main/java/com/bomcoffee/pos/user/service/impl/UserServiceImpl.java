@@ -12,14 +12,19 @@ import com.bomcoffee.pos.user.entity.Role;
 import com.bomcoffee.pos.user.entity.User;
 import com.bomcoffee.pos.user.repository.RoleRepository;
 import com.bomcoffee.pos.user.repository.UserRepository;
+import com.bomcoffee.pos.user.service.UserDeleted;
 import com.bomcoffee.pos.user.service.UserService;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +33,7 @@ import org.springframework.util.StringUtils;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 @Service
 @RequiredArgsConstructor
@@ -40,6 +46,8 @@ public class UserServiceImpl implements UserService {
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
+    private final JdbcTemplate jdbc;
+    private final ApplicationEventPublisher events;
 
     @Override
     @Transactional(readOnly = true)
@@ -117,6 +125,7 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public UserResponse updateUser(Long id, UpdateUserRequest req, User currentUser) {
+        lockAdminRole();
         User user = findUser(id);
         String fullName = requireText(req.getFullName(), "Họ tên không được để trống").trim();
         String roleName = requireText(req.getRoleName(), "Vai trò không được để trống").trim().toUpperCase(Locale.ROOT);
@@ -158,6 +167,7 @@ public class UserServiceImpl implements UserService {
         if (currentUser != null && currentUser.getId().equals(id)) {
             throw new BusinessException("Không thể khóa tài khoản đang đăng nhập", "CANNOT_DISABLE_SELF");
         }
+        lockAdminRole();
         User user = findUser(id);
         if (user.isActive() && isAdmin(user) && isLastActiveAdmin(user)) {
             throw new BusinessException("Không thể khóa admin cuối cùng đang hoạt động", "LAST_ADMIN");
@@ -173,6 +183,35 @@ public class UserServiceImpl implements UserService {
         User user = findUser(id);
         user.setPasswordHash(passwordEncoder.encode(password));
         return UserResponse.from(userRepository.save(user));
+    }
+
+    @Override
+    public void deleteUser(Long id, User currentUser) {
+        if (currentUser == null || currentUser.getId() == null) throw new AccessDeniedException("Cần quyền quản trị");
+        if (Objects.equals(currentUser.getId(), id)) {
+            throw new BusinessException("Không thể xóa tài khoản đang đăng nhập", "CANNOT_DELETE_SELF");
+        }
+
+        lockAdminRole();
+        boolean authorized = userRepository.findById(currentUser.getId()).filter(User::isActive).filter(this::isAdmin).isPresent();
+        if (!authorized) throw new AccessDeniedException("Cần quyền quản trị");
+        User user = userRepository.findForUpdate(id).orElseThrow(() -> new ResourceNotFoundException("Nhân viên", id));
+        if (isLastActiveAdmin(user)) {
+            throw new BusinessException("Không thể xóa quản trị viên cuối cùng đang hoạt động", "LAST_ADMIN");
+        }
+
+        try {
+            jdbc.update("UPDATE orders SET staff_name_snapshot = ?, staff_id = NULL, version = version + 1 WHERE staff_id = ?", user.getFullName(), id);
+            jdbc.update("UPDATE payments SET cashier_name_snapshot = ?, cashier_id = NULL WHERE cashier_id = ?", user.getFullName(), id);
+            jdbc.update("UPDATE qr_order_requests SET reviewed_by = NULL WHERE reviewed_by = ?", id);
+            jdbc.update("UPDATE table_sessions SET opened_by = NULL WHERE opened_by = ?", id);
+            jdbc.update("UPDATE table_sessions SET closed_by = NULL WHERE closed_by = ?", id);
+            userRepository.delete(user);
+            userRepository.flush();
+        } catch (DataIntegrityViolationException ex) {
+            throw new BusinessException("Tài khoản còn liên kết với dữ liệu cần giữ lại, ví dụ bản ghi chấm công. Hãy khóa tài khoản này.", "USER_HAS_REQUIRED_REFERENCES");
+        }
+        events.publishEvent(new UserDeleted(id));
     }
 
     @Override
@@ -197,9 +236,13 @@ public class UserServiceImpl implements UserService {
         return user.getRole() != null && ADMIN_ROLE.equalsIgnoreCase(user.getRole().getName());
     }
 
+    // Lock, role changes and deletion must check the last active administrator in order.
+    private void lockAdminRole() {
+        roleRepository.findForUpdate(ADMIN_ROLE);
+    }
+
     private boolean isLastActiveAdmin(User user) {
-        long activeAdmins = userRepository.countByRole_NameAndActiveTrue(ADMIN_ROLE);
-        return user.isActive() && isAdmin(user) && activeAdmins <= 1;
+        return user.isActive() && isAdmin(user) && userRepository.countByRole_NameAndActiveTrue(ADMIN_ROLE) <= 1;
     }
 
     private String requireText(String value, String message) {

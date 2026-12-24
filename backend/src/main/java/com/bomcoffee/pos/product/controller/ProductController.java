@@ -1,8 +1,11 @@
 package com.bomcoffee.pos.product.controller;
 
+import com.bomcoffee.pos.common.dto.ActiveStatusRequest;
 import com.bomcoffee.pos.common.response.ApiResponse;
 import com.bomcoffee.pos.product.entity.Product;
+import com.bomcoffee.pos.product.entity.ProductOptionGroup;
 import com.bomcoffee.pos.product.service.ProductService;
+import jakarta.validation.Valid;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -43,11 +46,25 @@ public class ProductController {
         return ResponseEntity.ok(ApiResponse.success(productService.updateProduct(id, req)));
     }
 
+    @PatchMapping("/{id}/active")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<Void>> setActive(@PathVariable Long id, @Valid @RequestBody ActiveStatusRequest request) {
+        productService.setActive(id, request.active());
+        return ResponseEntity.ok(ApiResponse.success(null));
+    }
+
     @DeleteMapping("/{id}")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
         productService.deleteProduct(id);
-        return ResponseEntity.ok(ApiResponse.success(null, "Xóa sản phẩm thành công"));
+        return ResponseEntity.ok(ApiResponse.success(null, "Đã ẩn món"));
+    }
+
+    @DeleteMapping("/{id}/permanent")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<Void>> deletePermanently(@PathVariable Long id) {
+        productService.deleteProductPermanently(id);
+        return ResponseEntity.ok(ApiResponse.success(null, "Đã xóa vĩnh viễn món"));
     }
 
     @Data
@@ -60,5 +77,6 @@ public class ProductController {
         private Boolean active;
         private Boolean soldOut;
         private Boolean hasDrinkOptions;
+        private ProductOptionGroup optionGroup;
     }
 }

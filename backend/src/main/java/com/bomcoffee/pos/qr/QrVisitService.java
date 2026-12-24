@@ -22,6 +22,7 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -169,13 +170,17 @@ public class QrVisitService {
 
     public Map<String, Object> menu(String accessToken) {
         requireSession(accessToken, false, settings.settings());
-        var publicProducts = products.findByActiveTrue().stream().map(product -> Map.of(
-                "id", product.getId(), "name", product.getName(),
-                "description", product.getDescription() == null ? "" : product.getDescription(),
-                "imageUrl", product.getImageUrl() == null ? "" : product.getImageUrl(),
-                "basePrice", product.getBasePrice(), "hasDrinkOptions", product.isHasDrinkOptions(), "soldOut", product.isSoldOut(),
-                "category", Map.of("id", product.getCategory().getId(), "name", product.getCategory().getName())
-        )).toList();
+        var publicProducts = products.findByActiveTrue().stream().map(product -> {
+            var menuItem = new LinkedHashMap<String, Object>(Map.of(
+                    "id", product.getId(), "name", product.getName(),
+                    "description", product.getDescription() == null ? "" : product.getDescription(),
+                    "imageUrl", product.getImageUrl() == null ? "" : product.getImageUrl(),
+                    "basePrice", product.getBasePrice(), "hasDrinkOptions", product.isHasDrinkOptions(), "soldOut", product.isSoldOut(),
+                    "category", Map.of("id", product.getCategory().getId(), "name", product.getCategory().getName())
+            ));
+            if (product.getOptionGroup() != null) menuItem.put("optionGroup", product.getOptionGroup());
+            return menuItem;
+        }).toList();
         var publicToppings = toppings.findByActiveTrueOrderBySortOrderAsc().stream()
                 .map(topping -> Map.of("id", topping.getId(), "name", topping.getName(), "extraPrice", topping.getExtraPrice()))
                 .toList();

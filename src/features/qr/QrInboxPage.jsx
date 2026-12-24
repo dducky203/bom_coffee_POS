@@ -5,6 +5,7 @@ import { Bell, QrCode, RefreshCw } from 'lucide-react'
 import { productApi, qrApi, tableApi, toppingApi } from '../../shared/lib/api'
 import { Button } from '../../shared/components/Button'
 import { formatCurrency } from '../../shared/lib/utils'
+import { nameWithOption } from '../../shared/lib/drinkOptions'
 import { useAuthStore } from '../../app/store'
 import { isTakeawayTable } from '../order/takeaway'
 import { QrSettingsPanel } from './QrSettingsPanel'
@@ -249,7 +250,7 @@ export function QrInboxPage() {
                           }}
                         />
                         <b>
-                          {line.quantity} × {products.find(product => product.id === line.productId)?.name || `Món #${line.productId}`}
+                          {line.quantity} × {nameWithOption(products.find(product => product.id === line.productId)?.name || `Món #${line.productId}`, request.option_labels?.[index])}
                           {price != null && ` · ${formatCurrency(Number(price) * Number(line.quantity))}`}
                         </b>
                       </label>

@@ -6,12 +6,14 @@ import { Link, useOutletContext } from 'react-router-dom'
 import { Button } from '../../shared/components/Button'
 import { ConfirmModal } from '../../shared/components/ConfirmModal'
 import { Skeleton } from '../../shared/components/Loading'
+import { Pagination } from '../../shared/components/Pagination'
 import { kdsApi } from '../../shared/lib/api'
 import { audioService } from '../../shared/lib/audioService'
 import { PreparationCard } from './PreparationCard'
 import { groupPreparation, pendingAnnouncementGroups, quantities, recipeKey, tableNameOf, workingItems } from './preparation'
 
 const REMINDER_INTERVAL_MS = 3 * 60 * 1000
+const QUEUE_PAGE_SIZE = 24
 const preparationKey = ['kds-preparation']
 
 export function KdsPage() {
@@ -20,7 +22,7 @@ export function KdsPage() {
   const [mode, setMode] = useState('dish')
   const [search, setSearch] = useState('')
   const [showSettings, setShowSettings] = useState(false)
-  const [limit, setLimit] = useState(24)
+  const [page, setPage] = useState(0)
   const [warningMinutes, setWarningMinutes] = useState(() => {
     const value = Number(localStorage.getItem('kds-warning-minutes'))
     return value >= 1 && value <= 120 ? value : 10
@@ -30,6 +32,7 @@ export function KdsPage() {
   const [online, setOnline] = useState(navigator.onLine)
   const [cancel, setCancel] = useState(null)
   const previous = useRef(null)
+  const queueRegion = useRef(null)
   const nextReminderAt = useRef(Date.now() + REMINDER_INTERVAL_MS)
   const { data: queue = [], isLoading, isFetching, error, refetch, dataUpdatedAt } = useQuery({
     queryKey: ['kds-queue'], queryFn: () => kdsApi.queue(), select: workingItems,
@@ -64,7 +67,7 @@ export function KdsPage() {
     window.addEventListener('kds-item-update', onUpdate)
     return () => window.removeEventListener('kds-item-update', onUpdate)
   }, [])
-  useEffect(() => { setLimit(24) }, [mode, search])
+  useEffect(() => { setPage(0) }, [mode, search])
   useEffect(() => {
     if (!dataUpdatedAt) return
     if (previous.current) {
@@ -116,6 +119,13 @@ export function KdsPage() {
   })
   const pendingItemIds = new Set(pendingAllocations.flat().map(item => item.itemId))
   const groups = useMemo(() => groupPreparation(queue, { mode, search }), [queue, mode, search])
+  const totalPages = Math.ceil(groups.length / QUEUE_PAGE_SIZE)
+  const pageStart = Math.min(page, Math.max(0, totalPages - 1)) * QUEUE_PAGE_SIZE
+  const changePage = nextPage => {
+    setPage(nextPage)
+    queueRegion.current?.scrollTo({ top: 0 })
+    queueRegion.current?.scrollIntoView({ block: 'start' })
+  }
   const total = useMemo(() => queue.reduce((result, item) => {
     const counts = quantities(item)
     return result + counts.PENDING + counts.IN_PROGRESS
@@ -171,16 +181,17 @@ export function KdsPage() {
       </div>
     </header>
     {error && <div role="alert" className="p-3 rounded-xl bg-red-50 dark:bg-red-950 text-red-800 dark:text-red-200">Không tải được dữ liệu mới. Thao tác đang tạm khóa. <button type="button" onClick={() => refetch()} className="min-h-11 px-2 underline font-bold">Thử lại</button></div>}
-    <section aria-label="Danh sách pha chế" className="kds-queue flex-1 overflow-y-auto overscroll-y-contain min-h-0 min-w-0 rounded-2xl bg-brand-100/70 dark:bg-brand-950 p-3 sm:p-4">
+    <section ref={queueRegion} aria-label="Danh sách pha chế" className="kds-queue flex-1 overflow-y-auto overscroll-y-contain min-h-0 min-w-0 rounded-2xl bg-brand-100/70 dark:bg-brand-950 p-3 sm:p-4">
       {isLoading ? <div role="status" aria-label="Đang tải hàng đợi pha chế" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17.5rem),1fr))] gap-5">{Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="h-64" />)}</div> : groups.length === 0 ? <p className="p-8 text-center text-brand-500">{queue.length ? 'Không có món phù hợp.' : 'Chưa có món cần pha chế. Món mới sẽ hiện sau khi nhân viên gửi order.'}</p> : <>
         <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17.5rem),1fr))] gap-5 sm:gap-6 items-start">
-          {groups.slice(0, limit).map(group => <PreparationCard key={`${mode}-${group.key}`} group={group} mode={mode} now={now} warningMinutes={warningMinutes}
+          {groups.slice(pageStart, pageStart + QUEUE_PAGE_SIZE).map(group => <PreparationCard key={`${mode}-${group.key}`} group={group} mode={mode} now={now} warningMinutes={warningMinutes}
             disabled={disabled} pendingItemIds={pendingItemIds} onCancel={setCancel} />)}
         </div>
-        {groups.length > limit && <Button className="w-full mt-4" variant="outline" onClick={() => setLimit(n => n + 24)}>Xem thêm ({groups.length - limit} nhóm)</Button>}
       </>}
     </section>
-    <ConfirmModal mobileSheet isOpen={Boolean(cancel)} title="Hủy món" isDestructive
+    <Pagination page={page} totalPages={totalPages} totalItems={groups.length} itemLabel="nhóm món"
+      onPageChange={changePage} showSinglePage={false} />
+    <ConfirmModal isOpen={Boolean(cancel)} title="Hủy món" isDestructive
       onClose={() => setCancel(null)} confirmText="Xác nhận hủy"
       message={cancel ? `${cancel.some(i => i.startedQuantity > 0 || i.status !== 'PENDING') ? 'CẢNH BÁO: Có món đang pha, đã xong hoặc đã phục vụ. Kiểm tra với phục vụ trước khi hủy.\n\n' : ''}Hủy toàn bộ các dòng sau và trừ khỏi hóa đơn:\n${cancel.map(i => `${tableNameOf(i)} · Đơn #${i.order?.id}: ${i.quantity} ${i.product.name}`).join('\n')}` : ''}
       onConfirm={() => {

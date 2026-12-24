@@ -2,6 +2,7 @@
 import { useId, useState } from 'react'
 import { itemTime, quantities, recipeLabel, STATUS_LABELS, tableNameOf } from './preparation'
 import { formatTimeMinute } from '../../shared/lib/utils'
+import { nameWithOption } from '../../shared/lib/drinkOptions'
 
 const colors = {
   PENDING: 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200',
@@ -35,7 +36,7 @@ export function PreparationCard({ group, mode, now, warningMinutes, disabled, pe
           ? <img className="w-11 h-11 shrink-0 rounded-xl object-cover" src={first.product.imageUrl} alt="" loading="lazy" />
           : <div className="w-11 h-11 rounded-xl bg-brand-100 dark:bg-brand-800 flex items-center justify-center shrink-0"><Coffee size={23} /></div>)}
         <div className="min-w-0 flex-1">
-          <h2 className="text-lg sm:text-xl font-extrabold leading-snug break-words">{mode === 'dish' ? first.product.name : tableNameOf(first)}</h2>
+          <h2 className="text-lg sm:text-xl font-extrabold leading-snug break-words">{mode === 'dish' ? nameWithOption(first.product.name, first.optionLabel) : tableNameOf(first)}</h2>
           <p className="text-sm text-brand-600 dark:text-brand-300 mt-1">{tableCount} bàn/khách · {group.items.length} lượt gọi</p>
         </div>
       </div>
@@ -61,7 +62,7 @@ export function PreparationCard({ group, mode, now, warningMinutes, disabled, pe
             </div>
             <strong className="shrink-0 rounded-lg bg-brand-100 dark:bg-brand-800 px-2.5 py-1 text-lg tabular-nums">{remaining} <span className="text-xs font-semibold">món</span></strong>
           </div>
-          <div className="min-w-0 break-words border-l-4 border-brand-300 dark:border-brand-500 pl-3">{mode === 'table' && <p className="font-bold mb-1">{item.product.name}</p>}<p className="text-sm leading-relaxed font-medium">{recipeLabel(item)}</p></div>
+          <div className="min-w-0 break-words border-l-4 border-brand-300 dark:border-brand-500 pl-3">{mode === 'table' && <p className="font-bold mb-1">{nameWithOption(item.product.name, item.optionLabel)}</p>}<p className="text-sm leading-relaxed font-medium">{recipeLabel(item)}</p></div>
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-brand-100 dark:border-brand-800 pt-2">
             <div className="text-xs text-brand-500 leading-relaxed">
               <time>{formatTimeMinute(itemTime(item))}</time>

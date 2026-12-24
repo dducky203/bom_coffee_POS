@@ -5,12 +5,16 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.DynamicUpdate;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
+@DynamicUpdate
 @Table(name = "products")
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
 public class Product {
@@ -46,6 +50,16 @@ public class Product {
     @Builder.Default
     @Column(name = "has_drink_options")
     private boolean hasDrinkOptions = true;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "option_group", columnDefinition = "json")
+    private ProductOptionGroup optionGroup;
+
+    public String resolveOptionLabel(String optionId) {
+        if (optionGroup != null) return optionGroup.resolveLabel(optionId);
+        if (optionId != null) throw ProductOptionGroup.invalid("Món này hiện không có nhóm lựa chọn. Hãy chọn lại món.");
+        return null;
+    }
 
     @CreationTimestamp
     private LocalDateTime createdAt;

@@ -17,7 +17,7 @@ public class QrPublicSessionReadRepository {
 
     public List<OrderItem> findOrderItems(Long orderId) {
         return jdbc.query("""
-                SELECT oi.id, p.name product_name, oi.quantity, oi.unit_price, oi.note, oi.status,
+                SELECT oi.id, p.name product_name, oi.option_label, oi.quantity, oi.unit_price, oi.note, oi.status,
                        oi.source, oi.started_quantity, oi.completed_quantity, oi.served_quantity,
                        oi.cancelled_quantity
                 FROM order_items oi
@@ -26,6 +26,7 @@ public class QrPublicSessionReadRepository {
                 """, (rs, rowNum) -> new OrderItem(
                 rs.getLong("id"),
                 rs.getString("product_name"),
+                rs.getString("option_label"),
                 rs.getObject("quantity", Integer.class),
                 rs.getBigDecimal("unit_price"),
                 rs.getString("note"),

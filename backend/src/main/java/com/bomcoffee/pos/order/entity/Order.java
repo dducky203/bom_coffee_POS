@@ -41,6 +41,9 @@ public class Order {
     @JoinColumn(name = "staff_id")
     private User staff;
 
+    @Column(name = "staff_name_snapshot", length = 150)
+    private String staffNameSnapshot;
+
     @JsonIgnoreProperties({"table", "staff", "items", "hibernateLazyInitializer", "handler"})
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "previous_order_id")

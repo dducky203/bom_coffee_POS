@@ -47,5 +47,13 @@ export function buildDrinkNote({ hasDrinkOptions, ice, sugar, toppings, extraNot
 
 export function optionsKey(options) {
   const ids = [...(options.toppingIds || [])].sort().join(',')
-  return JSON.stringify([options.ice ?? null, options.sugar ?? null, ids, options.size || '', options.temperature || '', options.extraNote || ''])
+  return JSON.stringify([options.ice ?? null, options.sugar ?? null, ids, options.size || '', options.temperature || '', options.extraNote || '', options.optionId ?? null])
+}
+
+export function productOption(product, id) {
+  return product?.optionGroup?.choices.find(choice => choice.id === id)
+}
+
+export function nameWithOption(name, optionLabel) {
+  return optionLabel ? `${name} · ${optionLabel}` : name
 }

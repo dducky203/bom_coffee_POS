@@ -10,5 +10,7 @@ public interface ProductService {
     Product getProductById(Long id);
     Product createProduct(ProductRequest request);
     Product updateProduct(Long id, ProductRequest request);
+    void setActive(Long id, boolean active);
     void deleteProduct(Long id);
+    void deleteProductPermanently(Long id);
 }

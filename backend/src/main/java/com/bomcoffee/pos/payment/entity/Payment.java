@@ -39,6 +39,9 @@ public class Payment {
     @JoinColumn(name = "cashier_id")
     private User cashier;
 
+    @Column(name = "cashier_name_snapshot", length = 150)
+    private String cashierNameSnapshot;
+
     @Column(length = 500)
     private String note;
 

@@ -2,6 +2,7 @@ import React from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useParams, useNavigate } from 'react-router-dom'
 import { historyApi } from '../../shared/lib/api'
+import { nameWithOption } from '../../shared/lib/drinkOptions'
 import {
   drinkAmountOf,
   drinkCountOf,
@@ -199,7 +200,7 @@ export function OrderDetailPage() {
                 <UserCheck className="text-brand-500 mt-0.5 shrink-0" size={18} />
                 <div>
                   <p className="text-xs font-medium text-brand-500 dark:text-brand-400">Nhân viên</p>
-                  <p className="font-bold text-brand-900 dark:text-brand-100 text-sm">{order.staff?.fullName || '-'}</p>
+                  <p className="font-bold text-brand-900 dark:text-brand-100 text-sm">{order.staff?.fullName || order.staffNameSnapshot || '-'}</p>
                 </div>
               </div>
 
@@ -301,7 +302,7 @@ export function OrderDetailPage() {
                           <p className={`font-bold text-sm ${
                             isCancelled ? 'line-through text-brand-400' : 'text-brand-900 dark:text-brand-50'
                           }`}>
-                            {item.quantity}x {item.product?.name}
+                            {item.quantity}x {nameWithOption(item.product?.name, item.optionLabel)}
                           </p>
                           <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${status.color}`}>
                             {status.label}

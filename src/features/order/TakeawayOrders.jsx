@@ -3,6 +3,7 @@ import { ChevronLeft, Plus } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { orderApi } from '../../shared/lib/api'
 import { formatCurrency } from '../../shared/lib/utils'
+import { nameWithOption } from '../../shared/lib/drinkOptions'
 import { Button } from '../../shared/components/Button'
 import { availableFor } from '../kds/preparation'
 
@@ -49,6 +50,7 @@ export function TakeawayOrders({ tableId, path }) {
 
 export function TakeawayPickup({ order, path, pendingItemIds, onServeItems, error }) {
   const readyItems = order.items.filter(item => availableFor(item, 'SERVE') > 0)
+  const availableItems = readyItems.filter(item => !pendingItemIds.has(item.id))
   return (
     <section className="mx-auto min-h-0 w-full max-w-4xl space-y-4 overflow-y-auto text-brand-900 dark:text-brand-50">
       <Link to={path} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold"><ChevronLeft size={18} />Đơn mang về</Link>
@@ -59,13 +61,13 @@ export function TakeawayPickup({ order, path, pendingItemIds, onServeItems, erro
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
       {readyItems.length === 0 && <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-300">Đã giao toàn bộ món.</p>}
       {readyItems.length > 1 && (
-        <Button disabled={readyItems.some(item => pendingItemIds.has(item.id))} onClick={() => onServeItems(readyItems)}>Đã giao tất cả</Button>
+        <Button disabled={availableItems.length === 0} onClick={() => onServeItems(availableItems)}>Đã giao tất cả</Button>
       )}
       <ul className="space-y-2">
         {readyItems.map(item => (
           <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand-200 bg-white p-4 dark:border-brand-700 dark:bg-brand-800">
             <div className="min-w-0 break-words">
-              <p className="font-semibold">{item.product?.name}</p>
+              <p className="font-semibold">{nameWithOption(item.product?.name, item.optionLabel)}</p>
               {item.note && <p className="text-sm text-brand-600 dark:text-brand-300">{item.note}</p>}
             </div>
             <Button variant="outline" disabled={pendingItemIds.has(item.id)} onClick={() => onServeItems([item])}>Đã giao {availableFor(item, 'SERVE')}</Button>

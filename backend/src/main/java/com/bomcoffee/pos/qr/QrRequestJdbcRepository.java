@@ -48,10 +48,10 @@ public class QrRequestJdbcRepository {
                 sessionId, key);
     }
 
-    public void insertSnapshot(long requestId, int index, Long productId, int quantity, BigDecimal price) {
+    public void insertSnapshot(long requestId, int index, Long productId, int quantity, BigDecimal price, String optionLabel) {
         jdbc.update("""
-                INSERT INTO qr_order_request_items(request_id,line_index,product_id,quantity,unit_price) VALUES (?,?,?,?,?)
-                """, requestId, index, productId, quantity, price);
+                INSERT INTO qr_order_request_items(request_id,line_index,product_id,quantity,unit_price,option_label) VALUES (?,?,?,?,?,?)
+                """, requestId, index, productId, quantity, price, optionLabel);
     }
 
     public Optional<Map<String, Object>> findForReview(Long id) {

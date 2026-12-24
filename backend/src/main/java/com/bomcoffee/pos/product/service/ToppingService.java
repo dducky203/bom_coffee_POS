@@ -9,5 +9,7 @@ public interface ToppingService {
     List<Topping> getAll(boolean includeInactive);
     Topping create(ToppingRequest request);
     Topping update(Long id, ToppingRequest request);
+    void setActive(Long id, boolean active);
     void delete(Long id);
+    void deletePermanently(Long id);
 }

@@ -2,8 +2,9 @@ import React, { useMemo, useState } from 'react'
 import { Modal } from '../../shared/components/Modal'
 import { Button } from '../../shared/components/Button'
 import { Select } from '../../shared/components/Select'
+import { ProductOptionSelect } from '../../shared/components/ProductOptionSelect'
 import { formatCurrency } from '../../shared/lib/utils'
-import { DRINK_SIZE_OPTIONS, DRINK_TEMPERATURE_OPTIONS, PERCENT_OPTIONS, defaultDrinkOptions, extraPriceOf, selectedToppings } from '../../shared/lib/drinkOptions'
+import { DRINK_SIZE_OPTIONS, DRINK_TEMPERATURE_OPTIONS, PERCENT_OPTIONS, defaultDrinkOptions, extraPriceOf, productOption, selectedToppings } from '../../shared/lib/drinkOptions'
 import { Snowflake, Sparkles, Check, ShoppingBag, FileText, Coffee } from 'lucide-react'
 
 function ChipGroup({ label, icon: Icon, value, onChange }) {
@@ -58,6 +59,12 @@ export function DrinkOptionModal({ product, toppings, onClose, onAdd }) {
   )
   const extra = isOtherCategory ? 0 : extraPriceOf(chosenToppings)
   const unitPrice = Number(product.basePrice) + extra
+  const choice = productOption(product, options.optionId)
+
+  const addToCart = () => {
+    if (product.optionGroup && !choice) return
+    onAdd({ ...options, toppingIds: isOtherCategory ? [] : options.toppingIds, optionId: choice?.id, optionLabel: choice?.label })
+  }
 
   const toggleTopping = (id) => {
     setOptions((prev) => ({
@@ -94,7 +101,8 @@ export function DrinkOptionModal({ product, toppings, onClose, onAdd }) {
             </Button>
             <Button 
               type="button" 
-              onClick={() => onAdd(isOtherCategory ? { ...options, toppingIds: [] } : options)}
+              disabled={Boolean(product.optionGroup && !choice)}
+              onClick={addToCart}
               className="rounded-xl px-5 h-11 bg-gradient-to-r from-brand-600 to-brand-700 hover:from-brand-500 hover:to-brand-600 text-white font-bold shadow-md shadow-brand-600/20 active:scale-95 transition-all flex items-center gap-2"
             >
               <ShoppingBag size={18} />
@@ -131,6 +139,9 @@ export function DrinkOptionModal({ product, toppings, onClose, onAdd }) {
             </div>
           </div>
         </div>
+
+        <ProductOptionSelect group={product.optionGroup} value={options.optionId}
+          onChange={optionId => setOptions(previous => ({ ...previous, optionId }))} />
 
         {/* Ice & Sugar Percentage Options */}
         {hasDrinkOptions && (

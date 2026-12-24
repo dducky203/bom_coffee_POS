@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react'
 import { billableQuantityOf, formatCurrency, formatDateOnly, formatTimeOnly, formatPlayDuration, mergeOrderItems } from '../../shared/lib/utils'
-import { buildDrinkNote } from '../../shared/lib/drinkOptions'
+import { buildDrinkNote, nameWithOption } from '../../shared/lib/drinkOptions'
 
 export function InvoicePrint({ 
   table, 
@@ -21,7 +21,8 @@ export function InvoicePrint({
       (orderItems || []).filter(item => billableQuantityOf(item) > 0).map(item => ({ ...item, quantity: billableQuantityOf(item), billableQuantity: billableQuantityOf(item), cancelledQuantity: 0 }))
     ).map(item => ({
       id: item.key,
-      name: item.product?.name,
+      name: nameWithOption(item.product?.name, item.optionLabel),
+      optionId: item.optionId,
       quantity: item.quantity,
       price: item.unitPrice || item.product?.basePrice,
       note: item.note,
@@ -33,6 +34,8 @@ export function InvoicePrint({
         id: item.id,
         product: item.product,
         quantity: item.quantity,
+        optionId: item.options?.optionId,
+        optionLabel: item.options?.optionLabel,
         unitPrice: item.unitPrice || item.product?.basePrice,
         note: buildDrinkNote({
           hasDrinkOptions: item.product.hasDrinkOptions !== false,
@@ -47,7 +50,8 @@ export function InvoicePrint({
       }))
     ).map(item => ({
       id: item.key,
-      name: item.product?.name,
+      name: nameWithOption(item.product?.name, item.optionLabel),
+      optionId: item.optionId,
       quantity: item.quantity,
       price: item.unitPrice,
       note: item.note,
@@ -57,7 +61,7 @@ export function InvoicePrint({
     // Gộp tiếp nếu cùng tên/ghi chú/giá giữa order cũ và giỏ mới
     const map = new Map()
     for (const row of [...fromOrder, ...fromCart]) {
-      const key = `${row.name}|${(row.note || '').trim()}|${Number(row.price || 0)}`
+      const key = JSON.stringify([row.name, row.optionId ?? null, (row.note || '').trim(), Number(row.price || 0)])
       if (map.has(key)) {
         map.get(key).quantity += Number(row.quantity || 0)
       } else {

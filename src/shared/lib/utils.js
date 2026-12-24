@@ -163,7 +163,7 @@ export function mergeOrderItems(items = []) {
     const note = (item.note || '').trim()
     const status = item.status || ''
     const unitPrice = Number(item.unitPrice || 0)
-    const key = `${productId}|${name}|${note}|${status}|${unitPrice}`
+    const key = JSON.stringify([productId, name, note, status, unitPrice, item.optionId ?? null, item.optionLabel ?? null])
     const qty = Number(item.quantity || 0)
     if (map.has(key)) {
       const cur = map.get(key)
@@ -183,6 +183,8 @@ export function mergeOrderItems(items = []) {
         cancelledQuantity: qty - billableQuantityOf(item),
         unitPrice,
         note: item.note || '',
+        optionId: item.optionId,
+        optionLabel: item.optionLabel,
         status,
         product: item.product || { id: productId, name, category: item.product?.category },
       })

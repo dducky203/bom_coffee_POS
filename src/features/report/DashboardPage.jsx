@@ -404,7 +404,7 @@ export function DashboardPage() {
       // Fallback
       const sMap = {}
       completedOrders.forEach(o => {
-        const name = o.staff?.fullName || o.staffName || 'Nhân viên'
+        const name = o.staff?.fullName || o.staffNameSnapshot || o.staffName || 'Nhân viên'
         sMap[name] = (sMap[name] || 0) + Number(o.finalAmount || o.totalAmount || 0)
       })
       list = Object.entries(sMap).map(([name, revenue]) => ({ name, revenue }))

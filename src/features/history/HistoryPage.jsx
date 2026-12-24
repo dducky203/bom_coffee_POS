@@ -1,13 +1,14 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { historyApi } from '../../shared/lib/api'
 import { tablesQuery } from '../../shared/lib/queries'
 import { billiardTimeRangeLabel, formatCurrency, orderContentSummary } from '../../shared/lib/utils'
 import { Button } from '../../shared/components/Button'
+import { Pagination } from '../../shared/components/Pagination'
 import { Card, CardContent } from '../../shared/components/Card'
 import { Badge } from '../../shared/components/Badge'
-import { ChevronLeft, ChevronRight, FileText, RotateCcw, Search } from 'lucide-react'
+import { FileText, RotateCcw, Search } from 'lucide-react'
 import { format, subDays } from 'date-fns'
 import { vi } from 'date-fns/locale'
 
@@ -60,12 +61,6 @@ function formatPaymentMethodLabel(order) {
   }
 }
 
-function pageNumbers(current, total) {
-  if (total <= 7) return Array.from({ length: total }, (_, i) => i)
-  const pages = new Set([0, total - 1, current, current - 1, current + 1])
-  return [...pages].filter(p => p >= 0 && p < total).sort((a, b) => a - b)
-}
-
 function cleanParams(filters, page, size) {
   const params = { page, size, sortBy: filters.sortBy, sortDir: filters.sortDir }
   Object.entries(filters).forEach(([key, value]) => {
@@ -107,9 +102,6 @@ export function HistoryPage() {
   })
 
   const orders = data?.content || []
-  const totalPages = data?.totalPages || 0
-  const totalElements = data?.totalElements || 0
-  const pages = pageNumbers(page, totalPages)
 
   const handleFilterChange = (key, value) => {
     setFilters(prev => ({ ...prev, [key]: value }))
@@ -255,10 +247,8 @@ export function HistoryPage() {
       </Card>
 
       <div className="flex items-center justify-between text-sm text-brand-600">
-        <p>
-          {isFetching && !isLoading ? 'Đang lọc...' : `${totalElements} đơn`}
-        </p>
-        <div className="flex items-center gap-2">
+        {isFetching && !isLoading && <p role="status">Đang tải...</p>}
+        <label className="ml-auto flex items-center gap-2">
           <span>Mỗi trang</span>
           <select
             className="min-h-11 px-2 border border-brand-200 dark:border-brand-700 rounded-lg bg-white dark:bg-brand-800"
@@ -267,7 +257,7 @@ export function HistoryPage() {
           >
             {PAGE_SIZES.map(n => <option key={n} value={n}>{n}</option>)}
           </select>
-        </div>
+        </label>
       </div>
 
       {isLoading ? (
@@ -328,7 +318,7 @@ export function HistoryPage() {
                         <td className="px-4 py-3 text-sm text-brand-600">
                           {order.closedAt ? format(new Date(order.closedAt), 'dd/MM/yyyy HH:mm', { locale: vi }) : '-'}
                         </td>
-                        <td className="px-4 py-3 text-sm text-brand-700">{order.staff?.fullName || '-'}</td>
+                        <td className="px-4 py-3 text-sm text-brand-700">{order.staff?.fullName || order.staffNameSnapshot || '-'}</td>
                         <td className="px-4 py-3 text-center">
                           <span className={`inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold border ${payment.color}`}>
                             {payment.label}
@@ -355,41 +345,8 @@ export function HistoryPage() {
         </Card>
       )}
 
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-        <p className="text-sm text-brand-600">
-          Trang {totalPages === 0 ? 0 : page + 1} / {Math.max(totalPages, 1)}
-        </p>
-        <div className="flex items-center gap-1">
-          <Button variant="outline" size="sm" disabled={page === 0} onClick={() => setPage(p => Math.max(0, p - 1))}>
-            <ChevronLeft size={16} />
-          </Button>
-          {pages.map((p, index) => {
-            const prev = pages[index - 1]
-            return (
-              <React.Fragment key={p}>
-                {prev != null && p - prev > 1 && <span className="px-1 text-brand-400">...</span>}
-                <button
-                  type="button"
-                  onClick={() => setPage(p)}
-                  className={`min-h-11 min-w-11 px-2 rounded-lg text-sm border ${
-                    p === page ? 'bg-brand-600 text-white border-brand-600' : 'bg-white dark:bg-brand-800 border-brand-200 dark:border-brand-700 text-brand-700 dark:text-brand-200'
-                  }`}
-                >
-                  {p + 1}
-                </button>
-              </React.Fragment>
-            )
-          })}
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={page >= totalPages - 1 || totalPages === 0}
-            onClick={() => setPage(p => p + 1)}
-          >
-            <ChevronRight size={16} />
-          </Button>
-        </div>
-      </div>
+      <Pagination page={page} totalPages={data?.totalPages} totalItems={data?.totalElements}
+        itemLabel="đơn hàng" onPageChange={setPage} isFetching={isFetching} />
     </div>
   )
 }

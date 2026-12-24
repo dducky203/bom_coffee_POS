@@ -4,14 +4,55 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useAuthStore } from '../../app/store'
 import { Button } from '../../shared/components/Button'
+import { ConfirmModal } from '../../shared/components/ConfirmModal'
 import { Modal } from '../../shared/components/Modal'
 import { Select } from '../../shared/components/Select'
 import { Toggle } from '../../shared/components/Toggle'
 import { categoryApi, productApi, toppingApi, uploadApi } from '../../shared/lib/api'
 import { catalogOptions } from '../../shared/lib/queries'
 import { formatCurrency } from '../../shared/lib/utils'
+import { ProductOptionEditor } from './ProductOptionEditor'
 
 const inputClass = 'w-full h-11 px-4 rounded-xl border border-brand-200 dark:border-brand-700 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none bg-white dark:bg-brand-800 text-brand-900 dark:text-brand-50 text-sm transition-all'
+
+const menuEntryTypes = {
+  category: { label: 'danh mục', api: categoryApi },
+  product: { label: 'món', api: productApi },
+  topping: { label: 'topping', api: toppingApi },
+}
+
+function MenuEntryActions({ type, entry, onRequest, onChange, onError }) {
+  const { label, api } = menuEntryTypes[type]
+  const showEntry = useMutation({
+    mutationFn: () => api.setActive(entry.id, true),
+    onSuccess: onChange,
+    onError: (err) => onError(err.message),
+  })
+
+  return (
+    <>
+      <Toggle
+        checked={entry.active}
+        aria-label={`Hiển thị ${label} ${entry.name}`}
+        title={entry.active ? `Ẩn ${label}` : `Hiện lại ${label}`}
+        disabled={showEntry.isPending}
+        onChange={(active) => {
+          if (active) {
+            onError('')
+            showEntry.mutate()
+          } else {
+            onRequest('hide', type, entry)
+          }
+        }}
+      />
+      <button type="button" aria-label={`Xóa vĩnh viễn ${label} ${entry.name}`} title={`Xóa vĩnh viễn ${label}`}
+        className="pos-touch inline-flex items-center justify-center rounded-lg align-middle text-red-600 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950/40"
+        onClick={() => onRequest('delete', type, entry)}>
+        <Trash2 size={16} aria-hidden="true" />
+      </button>
+    </>
+  )
+}
 
 const emptyProduct = {
   name: '',
@@ -23,6 +64,7 @@ const emptyProduct = {
   active: true,
   soldOut: false,
   hasDrinkOptions: true,
+  optionGroup: null,
 }
 
 const emptyCategory = {
@@ -39,6 +81,7 @@ export function MenuPage() {
   const [categoryForm, setCategoryForm] = useState(null)
   const [toppingForm, setToppingForm] = useState(null)
   const [error, setError] = useState('')
+  const [entryAction, setEntryAction] = useState(null)
   const [imagePreview, setImagePreview] = useState('')
   const imageInputRef = useRef(null)
   const imageFileRef = useRef(null)
@@ -89,14 +132,10 @@ export function MenuPage() {
     return products.filter(p => p.category?.id === Number(categoryFilter))
   }, [products, categoryFilter])
 
-  const invalidate = () => {
-    queryClient.invalidateQueries({ queryKey: ['categories-admin'], refetchType: 'all' })
-    queryClient.invalidateQueries({ queryKey: ['categories'], refetchType: 'all' })
-    queryClient.invalidateQueries({ queryKey: ['products-admin'], refetchType: 'all' })
-    queryClient.invalidateQueries({ queryKey: ['products'], refetchType: 'all' })
-    queryClient.invalidateQueries({ queryKey: ['toppings-admin'], refetchType: 'all' })
-    queryClient.invalidateQueries({ queryKey: ['toppings'], refetchType: 'all' })
-  }
+  const invalidate = () => Promise.all(
+    ['categories-admin', 'categories', 'products-admin', 'products', 'toppings-admin', 'toppings']
+      .map(key => queryClient.invalidateQueries({ queryKey: [key], refetchType: 'all' }))
+  )
 
   const saveProduct = useMutation({
     mutationFn: async (payload) => {
@@ -125,6 +164,7 @@ export function MenuPage() {
         active: payload.active,
         soldOut: payload.soldOut,
         hasDrinkOptions: payload.hasDrinkOptions,
+        optionGroup: payload.optionGroup,
       }
       return payload.id
         ? productApi.update(payload.id, body)
@@ -134,11 +174,27 @@ export function MenuPage() {
     onError: (err) => setError(err.message),
   })
 
-  const deleteProduct = useMutation({
-    mutationFn: (id) => productApi.remove(id),
-    onSuccess: () => { setError(''); invalidate() },
-    onError: (err) => setError(err.message),
+  const updateEntryVisibility = useMutation({
+    mutationFn: ({ action, type, id }) => {
+      const { api } = menuEntryTypes[type]
+      return action === 'delete' ? api.removePermanently(id) : api.setActive(id, false)
+    },
+    onSuccess: async (_, { action, type, id }) => {
+      if (action === 'delete' && type === 'category') {
+        setCategoryFilter(current => current === String(id) ? 'ALL' : current)
+      }
+      await invalidate()
+      setEntryAction(null)
+    },
   })
+
+  const requestEntryAction = (action, type, { id, name }) => {
+    setError('')
+    updateEntryVisibility.reset()
+    setEntryAction({ action, type, id, name })
+  }
+  const entryLabel = menuEntryTypes[entryAction?.type]?.label
+  const permanentlyDeleting = entryAction?.action === 'delete'
 
   const saveCategory = useMutation({
     mutationFn: (payload) => {
@@ -153,12 +209,6 @@ export function MenuPage() {
         : categoryApi.create(body)
     },
     onSuccess: () => { setCategoryForm(null); setError(''); invalidate() },
-    onError: (err) => setError(err.message),
-  })
-
-  const deleteCategory = useMutation({
-    mutationFn: (id) => categoryApi.remove(id),
-    onSuccess: () => { setError(''); invalidate() },
     onError: (err) => setError(err.message),
   })
 
@@ -177,12 +227,6 @@ export function MenuPage() {
         : toppingApi.create(body)
     },
     onSuccess: () => { setToppingForm(null); setError(''); invalidate() },
-    onError: (err) => setError(err.message),
-  })
-
-  const deleteTopping = useMutation({
-    mutationFn: (id) => toppingApi.remove(id),
-    onSuccess: () => { setError(''); invalidate() },
     onError: (err) => setError(err.message),
   })
 
@@ -212,6 +256,17 @@ export function MenuPage() {
 
   const submitProduct = (e) => {
     e.preventDefault()
+    const group = productForm.optionGroup
+    const optionGroup = group ? {
+      label: group.label.trim(),
+      choices: group.choices.map(({ id, label }) => ({ id, label: label.trim() })),
+    } : { label: '', choices: [] }
+    if (group && (!optionGroup.label || optionGroup.choices.some(choice => !choice.label)
+      || new Set(optionGroup.choices.map(choice => choice.label.toLowerCase())).size !== optionGroup.choices.length)) {
+      setError('Nhập tên nhóm và các lựa chọn khác nhau.')
+      return
+    }
+    setError('')
     saveProduct.mutate({
       id: productForm.id,
       name: productForm.name.trim(),
@@ -223,6 +278,7 @@ export function MenuPage() {
       active: productForm.active,
       soldOut: productForm.soldOut,
       hasDrinkOptions: productForm.hasDrinkOptions,
+      optionGroup,
     })
   }
 
@@ -241,7 +297,7 @@ export function MenuPage() {
       <div className="flex flex-col sm:flex-row justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-brand-900 dark:text-brand-50">Quản lý món & giá</h1>
-          <p className="text-brand-500">Thêm, sửa, ẩn danh mục và món nước</p>
+          <p className="text-brand-500">Quản lý danh mục, món nước và topping</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => { setError(''); setCategoryForm({ ...emptyCategory }) }}>
@@ -263,7 +319,7 @@ export function MenuPage() {
         </div>
       </div>
 
-      {error && <p role="alert" className="text-red-700 dark:text-red-300 text-sm">{error}</p>}
+      {error && !productForm && <p role="alert" className="text-red-700 dark:text-red-300 text-sm">{error}</p>}
 
       <div className="flex gap-2 overflow-x-auto pb-1">
         <button
@@ -285,34 +341,8 @@ export function MenuPage() {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="bg-white dark:bg-brand-800 rounded-xl border border-brand-200 dark:border-brand-700 overflow-hidden">
-          <div className="px-4 py-3 border-b border-brand-100 font-semibold">Danh mục</div>
-          {loadingCats && <p className="p-4 text-brand-500 text-sm">Đang tải...</p>}
-          <div className="divide-y divide-brand-100">
-            {categories.map(cat => (
-              <div key={cat.id} className="px-4 py-3 flex items-center justify-between gap-3">
-                <div>
-                  <p className="font-medium">{cat.name}</p>
-                  <p className="text-xs text-brand-500">
-                    Thứ tự {cat.sortOrder} · {cat.active ? 'Hiện' : 'Ẩn'}
-                    {String(cat.name || '').trim().toLowerCase() === 'khác' ? ' · Không qua KDS' : ''}
-                  </p>
-                </div>
-                <div className="flex gap-1">
-                  <button type="button" aria-label={`Sửa danh mục ${cat.name}`} className="pos-touch flex items-center justify-center text-brand-600 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-brand-700 rounded-lg" onClick={() => { setError(''); setCategoryForm({ id: cat.id, name: cat.name, sortOrder: cat.sortOrder, active: cat.active }) }}>
-                    <Pencil size={16} />
-                  </button>
-                  <button type="button" aria-label={`Ẩn danh mục ${cat.name}`} className="pos-touch flex items-center justify-center text-red-600 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950 rounded-lg" onClick={() => { if (confirm(`Ẩn danh mục "${cat.name}"?`)) deleteCategory.mutate(cat.id) }}>
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="lg:col-span-2 bg-white dark:bg-brand-900 rounded-2xl border border-brand-200/70 dark:border-brand-800 overflow-hidden shadow-sm">
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3">
+        <div className="min-w-0 lg:col-span-3 bg-white dark:bg-brand-900 rounded-2xl border border-brand-200/70 dark:border-brand-800 overflow-hidden shadow-sm">
           <div className="px-5 py-3.5 border-b border-brand-100 dark:border-brand-800 font-bold text-brand-900 dark:text-brand-50 flex items-center justify-between">
             <span className="flex items-center gap-2">
               <Coffee size={18} className="text-brand-600 dark:text-brand-400" />
@@ -362,7 +392,7 @@ export function MenuPage() {
                       {formatCurrency(product.basePrice)}
                     </td>
                     <td className="px-4 py-3">
-                      <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${product.active
+                      <span className={`inline-block whitespace-nowrap px-2.5 py-1 rounded-full text-xs font-bold ${product.active
                           ? product.soldOut ? 'bg-amber-100 text-amber-800' : 'bg-green-100 dark:bg-green-950/60 text-green-700 dark:text-green-300'
                           : 'bg-gray-100 dark:bg-brand-800 text-gray-500 dark:text-brand-400'
                         }`}>
@@ -372,7 +402,7 @@ export function MenuPage() {
                     <td className="px-4 py-3 text-right whitespace-nowrap">
                       <button
                         aria-label={`Sửa món ${product.name}`}
-                        className="pos-touch inline-flex items-center justify-center text-brand-600 dark:text-brand-300 hover:bg-brand-100 dark:hover:bg-brand-800 rounded-xl transition-colors mr-1"
+                        className="pos-touch inline-flex items-center justify-center align-middle text-brand-600 dark:text-brand-300 hover:bg-brand-100 dark:hover:bg-brand-800 rounded-xl transition-colors mr-1"
                         onClick={() => {
                           setError('')
                           clearLocalImage()
@@ -387,20 +417,14 @@ export function MenuPage() {
                             active: product.active,
                             soldOut: Boolean(product.soldOut),
                             hasDrinkOptions: product.hasDrinkOptions !== false,
+                            optionGroup: product.optionGroup ?? null,
                           })
                         }}
                         title="Sửa món"
                       >
                         <Pencil size={16} />
                       </button>
-                      <button
-                        aria-label={`Ẩn món ${product.name}`}
-                        className="pos-touch inline-flex items-center justify-center text-red-600 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-xl transition-colors"
-                        onClick={() => { if (confirm(`Ẩn món "${product.name}"?`)) deleteProduct.mutate(product.id) }}
-                        title="Xóa / Ẩn món"
-                      >
-                        <Trash2 size={16} />
-                      </button>
+                      <MenuEntryActions type="product" entry={product} onRequest={requestEntryAction} onChange={invalidate} onError={setError} />
                     </td>
                   </tr>
                 ))}
@@ -413,50 +437,89 @@ export function MenuPage() {
             </table>
           </div>
         </div>
-      </div>
 
-      <div className="bg-white dark:bg-brand-800 rounded-xl border border-brand-200 dark:border-brand-700 overflow-hidden">
-        <div className="px-4 py-3 border-b border-brand-100 font-semibold">Topping (thêm tiền khi chọn)</div>
-        <div className="max-h-[50dvh] overflow-auto custom-scrollbar">
-          <table className="w-full min-w-[520px] text-sm">
-            <thead className="bg-brand-50 text-brand-600">
-              <tr>
-                <th className="text-left font-medium px-4 py-3">Tên</th>
-                <th className="text-right font-medium px-4 py-3">Giá thêm</th>
-                <th className="text-left font-medium px-4 py-3">Mặc định</th>
-                <th className="px-4 py-3" />
-              </tr>
-            </thead>
-            <tbody>
-              {sortedToppings.map(topping => (
-                <tr key={topping.id} className="border-t border-brand-100">
-                  <td className="px-4 py-3 font-medium">{topping.name}</td>
-                  <td className="px-4 py-3 text-right">{Number(topping.extraPrice) > 0 ? formatCurrency(topping.extraPrice) : 'Free'}</td>
-                  <td className="px-4 py-3">{topping.defaultTopping ? 'Có' : 'Không'}</td>
-                  <td className="px-4 py-3 text-right whitespace-nowrap">
-                    <button type="button" aria-label={`Sửa topping ${topping.name}`} className="pos-touch inline-flex items-center justify-center text-brand-600 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-brand-700 rounded-lg" onClick={() => {
-                      setError('')
-                      setToppingForm({
-                        id: topping.id,
-                        name: topping.name,
-                        extraPrice: topping.extraPrice,
-                        defaultTopping: topping.defaultTopping,
-                        active: topping.active,
-                        sortOrder: topping.sortOrder || 0,
-                      })
-                    }}>
-                      <Pencil size={16} />
-                    </button>
-                    <button type="button" aria-label={`Ẩn topping ${topping.name}`} className="pos-touch inline-flex items-center justify-center text-red-600 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950 rounded-lg" onClick={() => { if (confirm(`Ẩn topping "${topping.name}"?`)) deleteTopping.mutate(topping.id) }}>
-                      <Trash2 size={16} />
-                    </button>
-                  </td>
+        <div className="min-w-0 bg-white dark:bg-brand-800 rounded-xl border border-brand-200 dark:border-brand-700 overflow-hidden">
+          <div className="px-4 py-3 border-b border-brand-100 font-semibold">Danh mục</div>
+          {loadingCats && <p className="p-4 text-brand-500 text-sm">Đang tải...</p>}
+          <div className="divide-y divide-brand-100">
+            {categories.map(cat => (
+              <div key={cat.id} className="px-4 py-3 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-medium break-words">{cat.name}</p>
+                  <p className="text-xs text-brand-500">
+                    Thứ tự {cat.sortOrder} · {cat.active ? 'Hiện' : 'Ẩn'}
+                    {String(cat.name || '').trim().toLowerCase() === 'khác' ? ' · Không qua KDS' : ''}
+                  </p>
+                </div>
+                <div className="flex shrink-0 gap-1">
+                  <button type="button" aria-label={`Sửa danh mục ${cat.name}`} className="pos-touch flex items-center justify-center text-brand-600 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-brand-700 rounded-lg" onClick={() => { setError(''); setCategoryForm({ id: cat.id, name: cat.name, sortOrder: cat.sortOrder, active: cat.active }) }}>
+                    <Pencil size={16} />
+                  </button>
+                  <MenuEntryActions type="category" entry={cat} onRequest={requestEntryAction} onChange={invalidate} onError={setError} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="min-w-0 lg:col-span-2 bg-white dark:bg-brand-800 rounded-xl border border-brand-200 dark:border-brand-700 overflow-hidden">
+          <div className="px-4 py-3 border-b border-brand-100 font-semibold">Topping (thêm tiền khi chọn)</div>
+          <div className="max-h-[50dvh] overflow-auto custom-scrollbar">
+            <table className="w-full min-w-[520px] text-sm">
+              <thead className="bg-brand-50 text-brand-600">
+                <tr>
+                  <th className="text-left font-medium px-4 py-3">Tên</th>
+                  <th className="text-right font-medium px-4 py-3">Giá thêm</th>
+                  <th className="text-left font-medium px-4 py-3">Mặc định</th>
+                  <th className="px-4 py-3" />
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {sortedToppings.map(topping => (
+                  <tr key={topping.id} className="border-t border-brand-100">
+                    <td className="px-4 py-3 font-medium">{topping.name}</td>
+                    <td className="px-4 py-3 text-right">{Number(topping.extraPrice) > 0 ? formatCurrency(topping.extraPrice) : 'Free'}</td>
+                    <td className="px-4 py-3">{topping.defaultTopping ? 'Có' : 'Không'}</td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                      <button type="button" aria-label={`Sửa topping ${topping.name}`} className="pos-touch inline-flex items-center justify-center align-middle text-brand-600 dark:text-brand-300 hover:bg-brand-50 dark:hover:bg-brand-700 rounded-lg" onClick={() => {
+                        setError('')
+                        setToppingForm({
+                          id: topping.id,
+                          name: topping.name,
+                          extraPrice: topping.extraPrice,
+                          defaultTopping: topping.defaultTopping,
+                          active: topping.active,
+                          sortOrder: topping.sortOrder || 0,
+                        })
+                      }}>
+                        <Pencil size={16} />
+                      </button>
+                      <MenuEntryActions type="topping" entry={topping} onRequest={requestEntryAction} onChange={invalidate} onError={setError} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
+
+      <ConfirmModal
+        isOpen={Boolean(entryAction)}
+        onClose={() => { if (!updateEntryVisibility.isPending) setEntryAction(null) }}
+        onConfirm={() => { if (entryAction && !updateEntryVisibility.isPending) updateEntryVisibility.mutate(entryAction) }}
+        title={entryAction ? `${permanentlyDeleting ? 'Xóa vĩnh viễn' : 'Ẩn'} ${entryLabel}?` : undefined}
+        message={<>
+          <strong>{entryAction?.name}</strong>{permanentlyDeleting
+            ? ' sẽ bị xóa vĩnh viễn. Thao tác này không thể hoàn tác.'
+            : ' sẽ được ẩn. Bạn có thể bật lại trong phần chỉnh sửa.'}
+          {updateEntryVisibility.error && <span role="alert" className="mt-3 block text-red-700 dark:text-red-300">{updateEntryVisibility.error.message}</span>}
+        </>}
+        confirmText={permanentlyDeleting ? 'Xóa vĩnh viễn' : `Ẩn ${entryLabel}`}
+        cancelText="Quay lại"
+        isDestructive
+        isLoading={updateEntryVisibility.isPending}
+      />
 
       <Modal isOpen={Boolean(productForm)} onClose={closeProductForm} title={productForm?.id ? 'Sửa món nước' : 'Thêm món nước'}>
         {productForm && (
@@ -548,6 +611,8 @@ export function MenuPage() {
                 </div>
               </div>
             </div>
+            <ProductOptionEditor group={productForm.optionGroup} inputClass={inputClass}
+              onChange={optionGroup => setProductForm(current => ({ ...current, optionGroup }))} />
             <div className="space-y-2 pt-1">
               <Toggle
                 checked={productForm.active}
@@ -568,6 +633,7 @@ export function MenuPage() {
                 description="Hiển thị popup chọn mức đá & đường khi nhân viên bấm chọn món"
               />
             </div>
+            {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
             <div className="flex justify-end gap-2 pt-3 border-t border-brand-100 dark:border-brand-800">
               <Button type="button" variant="outline" onClick={closeProductForm}>Hủy</Button>
               <Button type="submit" disabled={saveProduct.isPending}>{saveProduct.isPending ? 'Đang lưu...' : 'Lưu'}</Button>

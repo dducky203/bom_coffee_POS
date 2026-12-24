@@ -7,6 +7,7 @@ import com.bomcoffee.pos.user.entity.User;
 import com.bomcoffee.pos.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,8 +23,10 @@ public class AuthService {
     public LoginResponse login(LoginRequest request) {
         var authentication = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(request.username(), request.password()));
-        String token = jwtTokenProvider.generateToken(authentication);
-        User user = users.findByUsername(request.username()).orElseThrow();
+        var principal = (CustomUserDetailsService.AccountPrincipal) authentication.getPrincipal();
+        User user = users.findById(principal.accountId()).filter(User::isActive)
+                .orElseThrow(() -> new BadCredentialsException("Tài khoản không còn hoạt động"));
+        String token = jwtTokenProvider.generateToken(user);
         return new LoginResponse(token, user.getId(), user.getUsername(), user.getFullName(), user.getRole().getName());
     }
 

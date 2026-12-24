@@ -19,5 +19,6 @@ public interface UserService {
     UserResponse updateUser(Long id, UpdateUserRequest request, User currentUser);
     UserResponse toggleActive(Long id, User currentUser);
     UserResponse resetPassword(Long id, ResetPasswordRequest request);
+    void deleteUser(Long id, User currentUser);
     List<RoleResponse> getAllRoles();
 }
